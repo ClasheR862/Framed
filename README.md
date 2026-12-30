@@ -63,6 +63,20 @@ Free tier: **3 scans a day, forever**. Pro: unlimited scans, all looks and frame
 
 ---
 
+## Look at it
+
+The film engine renders offline too — these are real outputs of `src/develop/engine.ts`
+(regenerate with `node --import tsx tools/render-samples.mjs`):
+
+| | |
+| --- | --- |
+| ![Honey look, white frame, date stamp](docs/reference/sample-honey-white.png) | ![Relic look, negative frame](docs/reference/sample-relic-negative.png) |
+| Honey · white frame · amber stamp | Relic · negative frame with 35mm rebate |
+| ![Mono look, specs frame](docs/reference/sample-mono-specs.png) | ![Framed camera screen for reference](docs/reference/framed-camera-scan.jpg) |
+| Mono · specs frame | the original, for reference |
+
+---
+
 ## Run it
 
 ```bash

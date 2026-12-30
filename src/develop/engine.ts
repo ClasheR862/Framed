@@ -389,14 +389,19 @@ function borderColor(style: FrameStyle): RGB {
 function composeFrame(photo: ImagePixels, recipe: Recipe): ImagePixels {
   const style = recipe.frameStyle;
   const pad = Math.round(photo.width * PADDING[style]);
-  const captionH = style === 'specs' ? Math.round(photo.height * 0.085) : 0;
+  const captionH = style === 'specs' ? Math.round(photo.height * 0.075) : 0;
+  // a 35mm rebate needs taller bands than the sides, so the sprockets and the edge
+  // print don't fight the photo for space
+  const band = style === 'negative' ? Math.round(pad * 1.7) : pad;
+  const padTop = band;
+  const padBottom = band + captionH;
   if (pad === 0 && captionH === 0) {
     if (recipe.dateStamp) drawDateStamp(photo, recipe);
     return photo;
   }
 
   const W = photo.width + pad * 2;
-  const H = photo.height + pad * 2 + captionH;
+  const H = photo.height + padTop + padBottom;
   const out: ImagePixels = { data: new Uint8ClampedArray(W * H * 4), width: W, height: H };
   const bg = borderColor(style);
   fillRect(out, 0, 0, W, H, bg, 1);
@@ -418,7 +423,7 @@ function composeFrame(photo: ImagePixels, recipe: Recipe): ImagePixels {
   for (let y = 0; y < photo.height; y++) {
     for (let x = 0; x < photo.width; x++) {
       const si = (y * photo.width + x) * 4;
-      const di = ((y + pad) * W + (x + pad)) * 4;
+      const di = ((y + padTop) * W + (x + pad)) * 4;
       out.data[di] = photo.data[si];
       out.data[di + 1] = photo.data[si + 1];
       out.data[di + 2] = photo.data[si + 2];
@@ -426,59 +431,83 @@ function composeFrame(photo: ImagePixels, recipe: Recipe): ImagePixels {
     }
   }
 
-  if (recipe.dateStamp) drawDateStamp(out, recipe, pad);
+  if (recipe.dateStamp) drawDateStamp(out, recipe, pad, padTop, padBottom);
 
   if (style === 'negative') {
-    drawRebate(out, pad, W, H);
+    drawRebate(out, pad, padTop, padBottom, W, H);
   }
   if (style === 'specs') {
-    drawSpecs(out, recipe, pad, H, captionH);
+    drawSpecs(out, recipe, pad, W, H, captionH);
   }
   return out;
 }
 
-function drawDateStamp(px: ImagePixels, recipe: Recipe, pad = 0) {
-  const scale = Math.max(2, Math.round(px.width / 190));
+function drawDateStamp(px: ImagePixels, recipe: Recipe, pad = 0, padTop = pad, padBottom = pad) {
+  const scale = Math.max(2, Math.round(px.width / 170));
   const text = recipe.dateText || '';
   if (!text) return;
-  const margin = Math.round(scale * 5);
+  const margin = Math.round(scale * 4);
   const innerW = px.width - pad * 2;
-  const innerH = px.height - pad * 2;
+  const innerH = px.height - padTop - padBottom;
   const tw = dotTextWidth(text, scale, 1);
   const x = pad + innerW - tw - margin;
-  const y = pad + innerH - 7 * scale - margin;
-  drawDotText(px, text, x, y, { scale, color: [233, 150, 78], alpha: 0.95, tracking: 1 });
+  const y = padTop + innerH - 7 * scale - margin;
+  const shadowOffset = Math.max(1, Math.round(scale * 0.5));
+  // a soft dark print underneath keeps the amber readable on bright sand/sky
+  drawDotText(px, text, x + shadowOffset, y + shadowOffset, {
+    scale,
+    color: [38, 24, 12],
+    alpha: 0.45,
+    tracking: 1,
+  });
+  drawDotText(px, text, x, y, { scale, color: [236, 152, 74], alpha: 1, tracking: 1 });
 }
 
-function drawRebate(px: ImagePixels, pad: number, W: number, H: number) {
-  const holeW = Math.round(pad * 0.42);
-  const holeH = Math.round(pad * 0.34);
-  const gap = Math.round(holeW * 1.9);
-  const rows = [Math.round(pad * 0.28), H - Math.round(pad * 0.28) - holeH];
+function drawRebate(px: ImagePixels, pad: number, padTop: number, padBottom: number, W: number, H: number) {
+  const holeW = Math.max(6, Math.round(pad * 0.36));
+  const holeH = Math.max(4, Math.round(pad * 0.24));
+  const gap = Math.round(holeW * 2.0);
+  const inset = Math.round(pad * 0.5);
+
+  // sprocket rows: one inside each band
+  const rows = [Math.round(padTop * 0.26), Math.round(H - padBottom * 0.72)];
   for (const y of rows) {
-    for (let x = Math.round(pad * 0.55); x < W - holeW; x += gap) {
-      fillRect(px, x, y, holeW, holeH, [214, 210, 200], 0.9);
+    for (let x = inset; x <= W - inset - holeW; x += gap) {
+      fillRect(px, x, y, holeW, holeH, [206, 202, 192], 0.85);
     }
   }
-  const scale = Math.max(2, Math.round(W / 260));
-  drawDotText(px, 'CADRE 400', pad, H - pad * 0.72, {
-    scale,
-    color: [233, 150, 78],
-    alpha: 0.95,
-  });
-  const num = `▶ ${String(Math.abs(Math.round((W * 7 + H * 3) % 36)) + 1).padStart(2, '0')}`;
+
+  // edge print, sitting below the bottom sprocket row
+  const label = 'CADRE 400';
+  const scale = Math.max(2, Math.min(4, Math.round(W / 260)));
+  const textY = H - Math.round(padBottom * 0.44);
+  drawDotText(px, label, inset, textY, { scale, color: [233, 150, 78], alpha: 0.95 });
+  const num = `▶ ${String(12 + (Math.round(W + H) % 24)).padStart(2, '0')}`;
   const tw = dotTextWidth(num, scale, 1);
-  drawDotText(px, num, W - pad - tw, H - pad * 0.72, { scale, color: [233, 150, 78], alpha: 0.95 });
+  drawDotText(px, num, W - inset - tw, textY, { scale, color: [233, 150, 78], alpha: 0.95 });
 }
 
-function drawSpecs(px: ImagePixels, recipe: Recipe, pad: number, H: number, captionH: number) {
-  const scale = Math.max(2, Math.round(px.width / 220));
-  const line = recipe.specLine || 'CADRE · 3:4 · 26MM';
+function drawSpecs(px: ImagePixels, recipe: Recipe, pad: number, W: number, H: number, captionH: number) {
+  const availW = W - pad * 2;
   const top = H - captionH + Math.round(captionH * 0.3);
-  drawDotText(px, line, pad, top, { scale, color: [58, 54, 48], alpha: 0.92 });
   const label = `CADRE ${new Date().getFullYear()}`;
-  const tw = dotTextWidth(label, scale, 1);
-  drawDotText(px, label, px.width - pad - tw, top, { scale, color: [140, 132, 118], alpha: 0.9 });
+  const line = recipe.specLine || 'CADRE · 3:4 · 26MM';
+
+  // fit the spec line, then only print the brand label if there is room left
+  const perGlyph = 6; // 5 dot columns + 1 tracking
+  let scale = Math.max(2, Math.min(5, Math.floor(availW / (line.length * perGlyph + 24))));
+  let labelScale = Math.max(2, Math.min(4, Math.round(scale * 0.9)));
+  const labelW = dotTextWidth(label, labelScale, 1);
+  const lineW = dotTextWidth(line, scale, 1);
+  if (lineW + labelW + 28 > availW) labelScale = 0;
+
+  // hairline between photo and caption
+  fillRect(px, pad, H - captionH, availW, Math.max(1, Math.round(captionH / 48)), [0, 0, 0], 0.16);
+
+  drawDotText(px, line, pad, top, { scale, color: [58, 54, 48], alpha: 0.92 });
+  if (labelScale > 0) {
+    drawDotText(px, label, W - pad - labelW, top, { scale: labelScale, color: [146, 138, 124], alpha: 0.95 });
+  }
 }
 
 /* ------------------------------------------------------------------ public */
