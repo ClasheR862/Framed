@@ -168,3 +168,58 @@ export function starterRecipe(): Recipe {
     'clear',
   );
 }
+
+const LIGHT_KEYS = ['exposure', 'contrast', 'highlights', 'shadows', 'whites', 'blacks', 'fade', 'temperature', 'tint'] as const;
+const EFFECT_KEYS = ['grain', 'grainSize', 'halation', 'glow', 'vignette', 'leak', 'scratches', 'dust'] as const;
+const FRAME_IDS = ['none', 'white', 'paper', 'black', 'negative', 'specs'] as const;
+
+const num = (v: unknown, fallback: number, min: number, max: number): number => {
+  const n = typeof v === 'number' && Number.isFinite(v) ? v : fallback;
+  return Math.min(max, Math.max(min, n));
+};
+
+/**
+ * Makes any stored recipe safe to render.
+ *
+ * Recipes are persisted with the photo, which means they outlive the code that
+ * wrote them: an older build may have missed a field, a look may have been
+ * renamed, or a hand-edited file may contain nonsense. Rather than crash the
+ * develop screen (or silently render undefined into the engine), every field is
+ * coerced back into range against the current defaults.
+ */
+export function sanitizeRecipe(input: unknown, fallback: () => Recipe = starterRecipe): Recipe {
+  const base = fallback();
+  if (!input || typeof input !== 'object') return base;
+  const raw = input as Partial<Recipe> & { light?: Record<string, unknown>; effects?: Record<string, unknown> };
+  const light = { ...base.light };
+  LIGHT_KEYS.forEach((k) => {
+    light[k] = num(raw.light?.[k], light[k], -100, 100);
+  });
+  const effects = { ...base.effects };
+  EFFECT_KEYS.forEach((k) => {
+    effects[k] = num(raw.effects?.[k], effects[k], 0, 100);
+  });
+  const leak = raw.effects?.leakColor;
+  effects.leakColor = leak === 'coral' || leak === 'ice' || leak === 'amber' ? leak : base.effects.leakColor;
+  const frame = FRAME_IDS.includes(raw.frameStyle as (typeof FRAME_IDS)[number]) ? (raw.frameStyle as Recipe['frameStyle']) : base.frameStyle;
+  return {
+    lookId: getLook(typeof raw.lookId === 'string' ? raw.lookId : base.lookId).id,
+    light,
+    effects,
+    saturation: num(raw.saturation, base.saturation, -100, 100),
+    frameStyle: frame,
+    dateStamp: typeof raw.dateStamp === 'boolean' ? raw.dateStamp : base.dateStamp,
+    dateText: typeof raw.dateText === 'string' ? raw.dateText.slice(0, 24) : base.dateText,
+    specLine: typeof raw.specLine === 'string' ? raw.specLine.slice(0, 64) : base.specLine,
+  };
+}
+
+/** A small stable string for "has this render got anything new in it". */
+export function recipeSignature(recipe: Recipe): string {
+  return JSON.stringify(recipe);
+}
+
+/** The parts of a recipe that change the pixels, ignoring the frame and stamp. */
+export function gradeSignature(recipe: Recipe): string {
+  return JSON.stringify([recipe.lookId, recipe.light, recipe.saturation, recipe.effects]);
+}

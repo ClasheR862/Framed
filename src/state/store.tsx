@@ -1,9 +1,9 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { AspectId } from '../vision/types';
 import type { Recipe } from '../develop/types';
-import { starterRecipe } from '../develop/looks';
-import { newId, readJson, writeJson } from '../lib/storage';
-import { consumeScan, rollQuota, type QuotaState } from '../lib/quota';
+import { sanitizeRecipe, starterRecipe } from '../develop/looks';
+import { newId, readJson, webBlobStore, writeJson } from '../lib/storage';
+import { consumeScan, refundScan as refundQuota, rollQuota, type QuotaState } from '../lib/quota';
 import { brand } from '../brand';
 
 export type PhotoEntry = {
@@ -18,7 +18,43 @@ export type PhotoEntry = {
   favorite: boolean;
   /** printed on the Specs frame */
   specLine: string;
+  /**
+   * Small developed JPEG of this frame, used by the contact sheet. Keeping it
+   * beside the photo means the library shows the look you made, not the raw
+   * capture, without decoding a full-size file per cell.
+   */
+  thumbUri?: string;
 };
+
+/**
+ * Anything read back from disk is treated as untrusted: it may have been
+ * written by an older build, or the bytes may be gone. A photo without a valid
+ * recipe used to leave Develop spinning forever.
+ */
+function sanitizePhotos(input: unknown): PhotoEntry[] {
+  if (!Array.isArray(input)) return [];
+  const out: PhotoEntry[] = [];
+  input.forEach((raw) => {
+    if (!raw || typeof raw !== 'object') return;
+    const p = raw as Partial<PhotoEntry>;
+    if (typeof p.id !== 'string' || !p.id) return;
+    if (typeof p.uri !== 'string') return;
+    out.push({
+      id: p.id,
+      createdAt: typeof p.createdAt === 'number' && Number.isFinite(p.createdAt) ? p.createdAt : Date.now(),
+      uri: p.uri,
+      thumbUri: typeof p.thumbUri === 'string' ? p.thumbUri : undefined,
+      width: typeof p.width === 'number' ? p.width : 0,
+      height: typeof p.height === 'number' ? p.height : 0,
+      aspect: (['3:4', '4:5', '1:1', '9:16'].includes(p.aspect as string) ? p.aspect : '3:4') as AspectId,
+      zoom: typeof p.zoom === 'number' && p.zoom > 0 ? p.zoom : 1,
+      recipe: sanitizeRecipe(p.recipe),
+      favorite: !!p.favorite,
+      specLine: typeof p.specLine === 'string' ? p.specLine : '',
+    });
+  });
+  return out;
+}
 
 export type Settings = {
   scanEngine: 'on-device' | 'cloud';
@@ -58,6 +94,8 @@ type AppContextValue = {
   deletePhoto: (id: string) => void;
   toggleFavorite: (id: string) => void;
   updateSettings: (patch: Partial<Settings>) => void;
+  /** hands back a scan that produced nothing */
+  refundScan: () => void;
   togglePoseFavorite: (id: string) => void;
   setActivePose: (id: string | null) => void;
   takeScan: () => boolean;
@@ -85,7 +123,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         readJson<string[]>('favoritePoses'),
         readJson<string | null>('activePose'),
       ]);
-      if (savedPhotos) setPhotos(savedPhotos);
+      if (savedPhotos) setPhotos(sanitizePhotos(savedPhotos));
       if (savedSettings) setSettings({ ...defaultSettings, ...savedSettings });
       if (typeof savedPro === 'boolean') setProState(savedPro);
       if (savedQuota) setQuota(savedQuota);
@@ -100,7 +138,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (!hydrated) return;
     if (persistTimer.current) clearTimeout(persistTimer.current);
     persistTimer.current = setTimeout(() => {
-      void writeJson('photos', photos);
+      // keep the durable JPEG out of the JSON: on the web it lives in IndexedDB,
+      // so this document stays a few KB instead of megabytes per photo
+      const forDisk = webBlobStore
+        ? photos.map((p) => (p.uri.startsWith('data:') ? { ...p, uri: '' } : p))
+        : photos;
+      void writeJson('photos', forDisk);
       void writeJson('settings', settings);
       void writeJson('pro', pro);
       void writeJson('quota', quota);
@@ -155,6 +198,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const setPro = useCallback((v: boolean) => setProState(v), []);
 
+  const refundScan = useCallback(() => {
+    if (pro) return;
+    setQuota((q) => refundQuota(q));
+  }, [pro]);
+
   const togglePoseFavorite = useCallback((id: string) => {
     setFavoritePoses((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [id, ...prev]));
   }, []);
@@ -176,6 +224,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       deletePhoto,
       toggleFavorite,
       updateSettings,
+      refundScan,
       togglePoseFavorite,
       setActivePose,
       takeScan,
@@ -195,6 +244,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       deletePhoto,
       toggleFavorite,
       updateSettings,
+      refundScan,
       togglePoseFavorite,
       setActivePose,
       takeScan,

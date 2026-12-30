@@ -35,8 +35,23 @@ screenshots in `docs/reference/`). This README describes what has actually been 
 | Stack | Expo SDK 58 / React Native 0.88 / TypeScript, no UI kit |
 | Runs on | Android (primary), iOS, and the web (used for the preview + headless smoke test) |
 | Engine | 100% on-device by default; optional cloud VLM scan |
-| Tests | 28 unit tests over the vision, film engine and pose library, plus a 29-step headless UI walk |
+| Tests | 33 unit tests over the vision, film engine, pose library and persistence, plus a 31-step headless UI walk |
 | Accounts | none. No ads, no feed, no location, no analytics wired |
+
+### Performance (measured, not claimed)
+
+The develop screen is a full pixel pipeline in JS, so it was worth measuring. On the same
+photo and recipe, `node --import tsx` on the build machine:
+
+| | before | after |
+| --- | --- | --- |
+| one slider tick | 308 ms | **112 ms** (2.7×) |
+| frame-swatch thumbnails | 132 ms per tick | once per grade change |
+| base64 of a 500 KB JPEG | 36 ms | **12 ms** (3×) |
+| full-size pixel cache | unbounded (~17 MB/photo) | LRU, 3 full + 6 previews |
+
+Sliders now render a 420px proxy within 60 ms and refine to 760px when you stop. Details,
+including what was deliberately left alone, are in [`docs/audit-2026-12-30.md`](docs/audit-2026-12-30.md).
 
 ---
 
@@ -125,7 +140,7 @@ The film engine renders offline too — these are real outputs of `src/develop/e
 ```bash
 npm install
 
-npm test               # 28 unit tests: guidance maths, framing, analysis, film engine, quota, poses
+npm test               # 33 unit tests: guidance, framing, analysis, engine, quota, poses, recipe repair
 npm run typecheck      # tsc --noEmit, strict
 
 npm run web            # dev server in the browser (camera or demo scene)
@@ -177,6 +192,8 @@ src/
   lib/                     storage, export, entitlements (billing boundary), quota
 server/cloud-scan.js       dependency-free Gemini/OpenAI proxy implementing the scan contract
 smoke.mjs                  headless jsdom walk: onboarding → scan → poses → shoot → develop → library
+
+docs/audit-2026-12-30.md   deep audit: every bug found, measured, fixed, or consciously left
 ```
 
 Two deliberate choices:

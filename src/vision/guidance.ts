@@ -148,16 +148,14 @@ export function isAligned(g: Guidance): boolean {
  */
 export function trackFrame(target: TargetFrame, tracked: Rect | null): Rect {
   if (!tracked) return target.frame;
-  const shiftX = tracked.x - target.subject.x;
-  const shiftY = tracked.y - target.subject.y;
   const scale = Math.max(0.35, tracked.w / Math.max(1e-6, target.subject.w));
   const w = target.frame.w * scale;
   const h = target.frame.h * scale;
   const centre = rectCenter(target.frame);
   const subjectCentre = rectCenter(tracked);
   return {
-    x: subjectCentre.x - (centre.x - target.frame.x) * scale + shiftX * 0.0,
-    y: subjectCentre.y - (centre.y - target.frame.y) * scale + shiftY * 0.0,
+    x: subjectCentre.x - (centre.x - target.frame.x) * scale,
+    y: subjectCentre.y - (centre.y - target.frame.y) * scale,
     w,
     h,
   };

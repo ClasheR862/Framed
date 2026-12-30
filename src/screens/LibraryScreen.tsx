@@ -11,6 +11,7 @@ import { useNav } from '../nav/nav';
 import { brand } from '../brand';
 import { getLook } from '../develop/looks';
 import { deletePhotoBytes } from '../lib/storage';
+import { forgetEntryPixels } from '../lib/photoSource';
 
 /**
  * The contact sheet: the library, drawn the way a lab returns your film — black sheet,
@@ -30,7 +31,7 @@ export function LibraryScreen() {
   return (
     <View style={styles.root}>
       <View style={[styles.header, { paddingTop: insets.top + 6 }]}>
-        <Pressable onPress={nav.back} hitSlop={12} style={styles.iconBtn}>
+        <Pressable testID="library-back" onPress={nav.back} hitSlop={12} style={styles.iconBtn}>
           <BackIcon size={20} color={colors.text} />
         </Pressable>
         <Txt variant="micro" color={colors.textDim}>
@@ -69,7 +70,7 @@ export function LibraryScreen() {
                 <View key={p.id} style={{ width: cellW }}>
                   <Pressable testID={`photo-${p.id}`} onPress={() => nav.push({ name: 'develop', photoId: p.id })}>
                     <View style={[styles.cell, { width: cellW, height: cellH }]}>
-                      <Image source={{ uri: p.uri }} style={styles.thumb} resizeMode="cover" />
+                      <Image source={{ uri: p.thumbUri ?? p.uri }} style={styles.thumb} resizeMode="cover" />
                       <View style={styles.frameNo}>
                         <Txt variant="micro" color={colors.amber} style={{ fontSize: 8 }}>
                           ▶ {String(photos.length - i).padStart(2, '0')}
@@ -87,6 +88,7 @@ export function LibraryScreen() {
                       </Pressable>
                       <Pressable
                         onPress={() => {
+                          forgetEntryPixels(p.id);
                           deletePhoto(p.id);
                           void deletePhotoBytes(p.id);
                         }}

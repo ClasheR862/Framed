@@ -28,7 +28,7 @@ import {
   SparkIcon,
 } from '../components/Icons';
 import { develop, fitWithin } from '../develop/engine';
-import { LOOKS, applyLook, getLook } from '../develop/looks';
+import { LOOKS, applyLook, getLook, gradeSignature, recipeSignature } from '../develop/looks';
 import { FRAME_STYLES } from '../develop/engine';
 import { encodeJpeg, toDataUri } from '../develop/io';
 import { formatStamp, effectsAreNeutral, lightIsNeutral, type FrameStyle, type Recipe } from '../develop/types';
@@ -48,11 +48,16 @@ export function DevelopScreen({ photoId }: { photoId: string }) {
   const entry = photos.find((p) => p.id === photoId);
 
   const [tab, setTab] = useState<Tab>('looks');
-  const [recipe, setRecipe] = useState<Recipe | null>(entry?.recipe ?? null);
+  const [recipe, setRecipe] = useState<Recipe | null>(() => {
+    if (!entry) return null;
+    const seeded = entry.recipe;
+    // the Specs frame prints what you shot it with; the shot knows, the recipe may not
+    return seeded.specLine ? seeded : { ...seeded, specLine: entry.specLine };
+  });
   const [preview, setPreview] = useState<ImagePixels | null>(null);
   const [full, setFull] = useState<ImagePixels | null>(null);
   const [uri, setUri] = useState<string | null>(null);
-  const [gradedUri, setGradedUri] = useState<string | null>(null);
+  const [loadState, setLoadState] = useState<'loading' | 'ready' | 'missing'>('loading');
   const [frameThumbs, setFrameThumbs] = useState<Record<string, string>>({});
   const [rendering, setRendering] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -69,52 +74,80 @@ export function DevelopScreen({ photoId }: { photoId: string }) {
       const prev = await loadPreviewPixels(entry.id, entry.uri, 760);
       if (!alive) return;
       setPreview(prev);
+      setLoadState(prev ? 'ready' : 'missing');
       const src = await loadEntryPixels(entry.id, entry.uri);
       if (!alive) return;
       setFull(src);
-      if (prev) setOriginalUri(toDataUri(encodeJpeg(fitWithin(prev, 760), 0.8)));
+      if (prev) setOriginalUri(toDataUri(encodeJpeg(prev, 0.8)));
     })();
     return () => {
       alive = false;
     };
   }, [entry?.id, entry?.uri]);
 
-  /* debounced preview render */
+  /* a smaller source for the interactive pass, and a tiny one for thumbnails */
+  const previewSmall = useMemo(() => (preview ? fitWithin(preview, 420) : null), [preview]);
+  const thumbBase = useMemo(() => (preview ? fitWithin(preview, 170) : null), [preview]);
+
+  const renderSig = useRef('');
+
+  /**
+   * Two-stage preview: a 420px pass within a frame or two of the change so the
+   * slider tracks your thumb, then the sharp 760px pass once you stop. The old
+   * version rendered the full preview *twice* (the second image was never shown
+   * anywhere) on every single slider tick.
+   */
   useEffect(() => {
-    if (!preview || !recipe) return;
+    if (!preview || !previewSmall || !recipe) return;
+    const sig = recipeSignature(recipe);
+    if (renderSig.current === sig) return;
     setRendering(true);
-    const t = setTimeout(() => {
+    const fast = setTimeout(() => {
       try {
-        const out = develop(preview, { ...recipe, frameStyle: recipe.frameStyle });
-        setUri(toDataUri(encodeJpeg(out, 0.85)));
-        const bare = develop(preview, { ...recipe, frameStyle: 'none' });
-        setGradedUri(toDataUri(encodeJpeg(bare, 0.8)));
+        setUri(toDataUri(encodeJpeg(develop(previewSmall, recipe), 0.6)));
+      } catch {
+        /* the sharp pass below will report it */
+      }
+    }, 60);
+    const sharp = setTimeout(() => {
+      try {
+        const out = develop(preview, recipe);
+        setUri(toDataUri(encodeJpeg(out, 0.86)));
+        renderSig.current = sig;
+        const thumb = toDataUri(encodeJpeg(fitWithin(out, 150), 0.62));
+        if (entry && entry.thumbUri !== thumb) updatePhoto(entry.id, { thumbUri: thumb });
       } catch {
         setToast('Could not develop that');
       } finally {
         setRendering(false);
       }
-    }, 80);
-    return () => clearTimeout(t);
-  }, [preview, recipe]);
+    }, 260);
+    return () => {
+      clearTimeout(fast);
+      clearTimeout(sharp);
+    };
+  }, [preview, previewSmall, recipe, entry?.id]);
 
-  /* frame style thumbnails, only when the Frames tab is open */
+  /* frame thumbnails: only the grade matters, not which frame is selected */
+  const gradeSig = useMemo(() => (recipe ? gradeSignature(recipe) : ''), [recipe]);
+  const thumbsSig = useRef('');
   useEffect(() => {
-    if (!preview || !recipe || tab !== 'frames') return;
+    if (!thumbBase || !recipe || tab !== 'frames') return;
+    if (thumbsSig.current === gradeSig) return;
     const t = setTimeout(() => {
-      const small = fitWithin(preview, 130);
       const out: Record<string, string> = {};
       for (const f of FRAME_STYLES) {
         try {
-          out[f.id] = toDataUri(encodeJpeg(develop(small, { ...recipe, frameStyle: f.id }), 0.7));
+          out[f.id] = toDataUri(encodeJpeg(develop(thumbBase, { ...recipe, frameStyle: f.id }), 0.7));
         } catch {
           /* skip */
         }
       }
+      thumbsSig.current = gradeSig;
       setFrameThumbs(out);
     }, 120);
     return () => clearTimeout(t);
-  }, [preview, recipe, tab]);
+  }, [thumbBase, recipe, gradeSig, tab]);
 
   /* persist the recipe */
   useEffect(() => {
@@ -143,7 +176,12 @@ export function DevelopScreen({ photoId }: { photoId: string }) {
   };
 
   const save = async () => {
-    if (!full || !recipe || saving) return;
+    if (saving) return;
+    if (!recipe) return;
+    if (!full) {
+      setToast('The photo for this frame is no longer on this device');
+      return;
+    }
     setSaving(true);
     try {
       const size = pro ? 3200 : 1600;
@@ -217,6 +255,15 @@ export function DevelopScreen({ photoId }: { photoId: string }) {
                 style={{ width: '100%', height: '100%', borderRadius: 2 }}
                 resizeMode="contain"
               />
+            ) : loadState === 'missing' ? (
+              <View style={styles.loadingBox}>
+                <Txt variant="micro" color={colors.coral}>
+                  Photo missing
+                </Txt>
+                <Txt variant="caption" color={colors.textDim} style={{ marginTop: 8, textAlign: 'center' }}>
+                  This frame’s image is no longer stored on this device. The recipe is still here.
+                </Txt>
+              </View>
             ) : (
               <View style={styles.loadingBox}>
                 <ActivityIndicator color={colors.yellow} />
@@ -419,7 +466,7 @@ export function DevelopScreen({ photoId }: { photoId: string }) {
       {/* action bar */}
       <View style={[styles.actionBar, { paddingBottom: Math.max(insets.bottom, 12) }]}>
         <Pressable
-          onPress={() => setRecipe((r) => (r ? applyLook({ ...r, light: { ...r.light, ...zero(), }, saturation: 0 }, r.lookId) : r))}
+          onPress={() => setRecipe((r) => (r ? { ...applyLook(r, r.lookId), frameStyle: 'none', dateStamp: false } : r))}
           style={styles.actionGhost}
         >
           <Txt variant="micro" color={colors.textDim}>
@@ -453,18 +500,6 @@ function ToastClear({ message, onDone }: { message: string | null; onDone: () =>
   }, [message, onDone]);
   return null;
 }
-
-const zero = () => ({
-  exposure: 0,
-  contrast: 0,
-  highlights: 0,
-  shadows: 0,
-  whites: 0,
-  blacks: 0,
-  fade: 0,
-  temperature: 0,
-  tint: 0,
-});
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.black },

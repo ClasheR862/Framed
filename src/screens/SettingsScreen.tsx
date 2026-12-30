@@ -48,6 +48,11 @@ export function SettingsScreen() {
               onPress={() => updateSettings({ scanEngine: 'cloud' })}
             />
           </View>
+          {settings.scanEngine === 'cloud' && !settings.cloudEndpoint.trim() ? (
+            <Txt variant="micro" color={colors.coral} style={{ marginTop: space.m }}>
+              No endpoint yet — scans stay on-device until you add one
+            </Txt>
+          ) : null}
           {settings.scanEngine === 'cloud' && (
             <View style={{ marginTop: space.m }}>
               <Txt variant="micro" color={colors.textFaint} style={{ marginBottom: 6 }}>
