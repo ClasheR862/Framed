@@ -79,9 +79,9 @@ jobs:
     needs: preflight
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: npm
@@ -108,7 +108,7 @@ jobs:
       # Always available: the finished site as one zip, so the preview can be opened
       # (or handed to any static host) even if Pages is never enabled.
       - name: Publish the built site as a downloadable artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: cadre-web
           path: build
@@ -116,7 +116,7 @@ jobs:
 
       - name: Stage for Pages
         if: needs.preflight.outputs.enabled == 'yes'
-        uses: actions/upload-pages-artifact@v3
+        uses: actions/upload-pages-artifact@v5
         with:
           path: build
 
@@ -132,4 +132,4 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
