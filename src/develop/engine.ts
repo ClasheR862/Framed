@@ -349,13 +349,15 @@ function applyOverlays(px: ImagePixels, effects: Effects) {
 
 /* ----------------------------------------------------------------- frames */
 
-const FRAME_STYLES: Array<{ id: FrameStyle; label: string; note: string }> = [
+export type FrameStyleInfo = { id: FrameStyle; label: string; note: string; pro?: boolean };
+
+const FRAME_STYLES: FrameStyleInfo[] = [
   { id: 'none', label: 'Plain', note: 'No border. Just the photo.' },
   { id: 'white', label: 'White', note: 'Gallery white, generous margin.' },
   { id: 'paper', label: 'Paper', note: 'Matte print with a cream edge.' },
   { id: 'black', label: 'Black', note: 'Full-bleed black mat.' },
-  { id: 'negative', label: 'Negative', note: '35mm rebate with sprockets.' },
-  { id: 'specs', label: 'Specs', note: 'Prints what you shot it with.' },
+  { id: 'negative', label: 'Negative', note: '35mm rebate with sprockets.', pro: true },
+  { id: 'specs', label: 'Specs', note: 'Prints what you shot it with.', pro: true },
 ];
 
 export { FRAME_STYLES };

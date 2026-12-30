@@ -49,6 +49,13 @@ export type TargetFrame = {
   source: 'on-device' | 'cloud';
   /** one-word rationale, shown in the scan sheet */
   idea: string;
+  /**
+   * The ratio this frame was composed for. A frame drawn for 4:5 is a different
+   * window on the world than a 3:4 one, so guidance refuses to steer into a frame
+   * whose ratio no longer matches the viewfinder (see computeGuidance).
+   * Optional because targets saved by older builds do not carry it.
+   */
+  aspect?: AspectId;
 };
 
 export type AimDirection = 'up' | 'down' | 'left' | 'right';

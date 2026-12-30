@@ -64,6 +64,9 @@ type SheetKind = 'none' | 'ratio' | 'menu' | 'pose';
  */
 let sessionTarget: TargetFrame | null = null;
 let sessionTracked: Rect | null = null;
+/** the ratio the surviving scan was composed for — restoring the frame without it
+ *  would draw the walk-back frame at the wrong shape */
+let sessionAspect: AspectId | null = null;
 
 /** largest rect of `aspect` that fits in w×h, centred */
 function cropRect(w: number, h: number, aspect: number) {
@@ -89,7 +92,7 @@ export function CameraScreen() {
   const stageRef = useRef<CameraStageHandle | null>(null);
   const trackerRef = useRef(new SubjectTracker());
 
-  const [aspect, setAspect] = useState<AspectId>('3:4');
+  const [aspect, setAspect] = useState<AspectId>(() => sessionAspect ?? '3:4');
   const [facing, setFacing] = useState<CameraType>('back');
   const [flash, setFlash] = useState<FlashMode>('off');
   const [zoomPreset, setZoomPreset] = useState(1);
@@ -111,6 +114,8 @@ export function CameraScreen() {
   useEffect(() => {
     sessionTarget = target;
     sessionTracked = tracked;
+    if (target) sessionAspect = target.aspect ?? null;
+    else sessionAspect = null;
   }, [target, tracked]);
 
   useEffect(() => {
@@ -369,10 +374,9 @@ export function CameraScreen() {
         zoom: zoomPreset,
         targetZoom: target?.zoom ?? 1,
         targetAspect: aspect,
-        viewportAspect: aspectNum,
         scanning,
       }),
-    [target, tracked, roll, zoomPreset, aspect, aspectNum, scanning],
+    [target, tracked, roll, zoomPreset, aspect, scanning],
   );
 
   useEffect(() => {
@@ -681,6 +685,7 @@ export function CameraScreen() {
                 key={a}
                 onPress={() => {
                   setAspect(a);
+                  sessionAspect = null;
                   setTarget(null);
                   setTracked(null);
                   trackerRef.current.reset();
@@ -775,6 +780,7 @@ export function CameraScreen() {
           </View>
         </Pressable>
         <Pressable
+          testID="menu-settings"
           style={styles.menuRow}
           onPress={() => {
             setSheet('none');

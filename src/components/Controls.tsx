@@ -128,12 +128,18 @@ export function Slider({
     [min, range],
   );
 
+  // PanResponder.create runs once, so it must not capture `apply` from the first
+  // render: a slider whose min/max change (or that is reused) would keep writing
+  // values from the old range. Hand it a live ref instead.
+  const applyRef = useRef(apply);
+  applyRef.current = apply;
+
   const responder = useRef(
     PanResponder.create({
       onStartShouldSetPanResponder: () => true,
       onMoveShouldSetPanResponder: () => true,
-      onPanResponderGrant: (e) => apply(e.nativeEvent.locationX),
-      onPanResponderMove: (e) => apply(e.nativeEvent.locationX),
+      onPanResponderGrant: (e) => applyRef.current(e.nativeEvent.locationX),
+      onPanResponderMove: (e) => applyRef.current(e.nativeEvent.locationX),
     }),
   ).current;
 

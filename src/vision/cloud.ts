@@ -97,6 +97,7 @@ export async function cloudScan(
     source: 'cloud',
     idea: json.idea ?? 'Found the shot',
     note: json.note,
+    aspect: opts.aspect,
   };
 }
 

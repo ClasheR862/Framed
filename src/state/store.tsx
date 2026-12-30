@@ -2,8 +2,9 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import type { AspectId } from '../vision/types';
 import type { Recipe } from '../develop/types';
 import { sanitizeRecipe, starterRecipe } from '../develop/looks';
-import { newId, readJson, webBlobStore, writeJson } from '../lib/storage';
+import { deletePhotoBytes, eraseAll, newId, readJson, webBlobStore, writeJson } from '../lib/storage';
 import { consumeScan, refundScan as refundQuota, rollQuota, type QuotaState } from '../lib/quota';
+import { forgetEntryPixels } from '../lib/photoSource';
 import { brand } from '../brand';
 
 export type PhotoEntry = {
@@ -96,6 +97,8 @@ type AppContextValue = {
   updateSettings: (patch: Partial<Settings>) => void;
   /** hands back a scan that produced nothing */
   refundScan: () => void;
+  /** deletes every photo, setting and cached file this device holds */
+  eraseEverything: () => Promise<void>;
   togglePoseFavorite: (id: string) => void;
   setActivePose: (id: string | null) => void;
   takeScan: () => boolean;
@@ -180,6 +183,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setPhotos((prev) => prev.map((p) => (p.id === id ? { ...p, favorite: !p.favorite } : p)));
   }, []);
 
+  const eraseEverything = useCallback(async () => {
+    // bytes first, so a failure to wipe the store cannot leave files with no owner
+    await Promise.all(photos.map((p) => deletePhotoBytes(p.id).catch(() => undefined)));
+    await eraseAll();
+    photos.forEach((p) => forgetEntryPixels(p.id));
+    // keep the entitlement: it is a purchase, not something the user authored
+    setPhotos([]);
+    setFavoritePoses([]);
+    setActivePoseId(null);
+    setQuota({ day: '', used: 0 });
+    setSettings({ ...defaultSettings, onboarded: true });
+  }, [photos]);
+
   const updateSettings = useCallback((patch: Partial<Settings>) => {
     setSettings((prev) => ({ ...prev, ...patch }));
   }, []);
@@ -225,6 +241,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       toggleFavorite,
       updateSettings,
       refundScan,
+      eraseEverything,
       togglePoseFavorite,
       setActivePose,
       takeScan,
@@ -245,6 +262,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       toggleFavorite,
       updateSettings,
       refundScan,
+      eraseEverything,
       togglePoseFavorite,
       setActivePose,
       takeScan,

@@ -1,5 +1,5 @@
 import type { AspectId, Rect, SceneAnalysis, TargetFrame, AimDirection, Guidance } from './types';
-import { ASPECTS, clamp01, rectCenter } from './types';
+import { clamp01, rectCenter } from './types';
 
 /**
  * Guidance maths.
@@ -28,14 +28,14 @@ export type GuidanceInput = {
   /** current zoom factor and the one the scan asked for */
   zoom: number;
   targetZoom: number;
+  /** the ratio the viewfinder is set to right now */
   targetAspect: AspectId;
-  viewportAspect: number;
   /** true while the scan request is in flight */
   scanning?: boolean;
 };
 
 export function computeGuidance(input: GuidanceInput): Guidance {
-  const { target, tracked, roll, zoom, targetZoom, targetAspect, viewportAspect, scanning } = input;
+  const { target, tracked, roll, zoom, targetZoom, targetAspect, scanning } = input;
 
   if (scanning) {
     return {
@@ -65,13 +65,22 @@ export function computeGuidance(input: GuidanceInput): Guidance {
     };
   }
 
+  // A frame composed for one ratio is not the frame you are looking at through
+  // another: the yellow box would be the wrong shape and the crop would not hold
+  // what you were told it would hold. Ask for a fresh scan rather than nudging
+  // the user into a frame that no longer exists.
+  if (target.aspect && target.aspect !== targetAspect) {
+    return {
+      kind: 'searching',
+      label: `Frame was ${target.aspect} — scan again`,
+      arrow: null,
+      progress: 0,
+      error: { dx: 0, dy: 0, scale: 0, roll },
+    };
+  }
+
   const frameCentre = rectCenter(target.frame);
   const subjectCentre = rectCenter(tracked);
-
-  // if the user changed ratio after scanning, keep the frame honest
-  const aspectDrift = Math.abs(
-    (target.frame.w / Math.max(1e-6, target.frame.h)) * (viewportAspect / ASPECTS[targetAspect]) - 1,
-  );
 
   const dx = subjectCentre.x - frameCentre.x;
   const dy = subjectCentre.y - frameCentre.y;
@@ -89,8 +98,7 @@ export function computeGuidance(input: GuidanceInput): Guidance {
     1 -
       Math.min(1, positionError / 0.28) * 0.55 -
       Math.min(1, Math.abs(scaleError) / 0.7) * 0.2 -
-      Math.min(1, rollError / 12) * 0.15 -
-      Math.min(1, aspectDrift) * 0.1,
+      Math.min(1, rollError / 12) * 0.15,
   );
 
   const arrowOf = (vx: number, vy: number): AimDirection => {

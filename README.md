@@ -35,7 +35,7 @@ screenshots in `docs/reference/`). This README describes what has actually been 
 | Stack | Expo SDK 58 / React Native 0.88 / TypeScript, no UI kit |
 | Runs on | Android (primary), iOS, and the web (used for the preview + headless smoke test) |
 | Engine | 100% on-device by default; optional cloud VLM scan |
-| Tests | 33 unit tests over the vision, film engine, pose library and persistence, plus a 31-step headless UI walk |
+| Tests | 36 unit tests over the vision, film engine, pose library and persistence, plus a 32-step headless UI walk |
 | Accounts | none. No ads, no feed, no location, no analytics wired |
 
 ### Performance (measured, not claimed)
@@ -140,7 +140,7 @@ The film engine renders offline too — these are real outputs of `src/develop/e
 ```bash
 npm install
 
-npm test               # 33 unit tests: guidance, framing, analysis, engine, quota, poses, recipe repair
+npm test               # 36 unit tests: guidance, framing, analysis, engine, quota, poses, recipe repair
 npm run typecheck      # tsc --noEmit, strict
 
 npm run web            # dev server in the browser (camera or demo scene)

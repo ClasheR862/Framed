@@ -61,6 +61,8 @@ export function DevelopScreen({ photoId }: { photoId: string }) {
   const [frameThumbs, setFrameThumbs] = useState<Record<string, string>>({});
   const [rendering, setRendering] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [saveStage, setSaveStage] = useState<string | null>(null);
+  const savingRef = useRef(false);
   const [toast, setToast] = useState<string | null>(null);
   const [proSheet, setProSheet] = useState<{ open: boolean; reason?: string }>({ open: false });
   const [comparing, setComparing] = useState(false);
@@ -176,22 +178,34 @@ export function DevelopScreen({ photoId }: { photoId: string }) {
   };
 
   const save = async () => {
-    if (saving) return;
+    // `saving` is state, so two taps inside one frame both passed the old guard and
+    // exported twice. A ref closes that window.
+    if (savingRef.current) return;
     if (!recipe) return;
     if (!full) {
       setToast('The photo for this frame is no longer on this device');
       return;
     }
+    savingRef.current = true;
     setSaving(true);
     try {
-      const size = pro ? 3200 : 1600;
-      const out = develop(fitWithin(full, size), recipe);
+      setSaveStage(pro ? 'Developing at full size' : 'Developing');
+      // developing and encoding are synchronous and take the better part of a
+      // second, which would otherwise swallow the state change above and leave the
+      // button looking dead. Let this frame paint first.
+      await new Promise<void>((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
+      const out = develop(fitWithin(full, pro ? 3200 : 1600), recipe);
+      setSaveStage('Writing the file');
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
       const bytes = encodeJpeg(out, 0.94);
       const res = await saveToGallery(bytes, `cadre-${entry?.id ?? 'frame'}.jpg`);
-      setToast(res.message);
+      const kb = Math.round(bytes.length / 1024);
+      setToast(res.ok ? `${res.message} · ${out.width}×${out.height} · ${kb} KB` : res.message);
     } catch {
       setToast('Could not save');
     } finally {
+      savingRef.current = false;
+      setSaveStage(null);
       setSaving(false);
     }
   };
@@ -411,7 +425,7 @@ export function DevelopScreen({ photoId }: { photoId: string }) {
             <View style={styles.frameGrid}>
               {FRAME_STYLES.map((f) => {
                 const active = f.id === recipe.frameStyle;
-                const locked = (f.id === 'negative' || f.id === 'specs') && !pro;
+                const locked = !!f.pro && !pro;
                 return (
                   <Pressable
                     key={f.id}
@@ -475,7 +489,7 @@ export function DevelopScreen({ photoId }: { photoId: string }) {
         </Pressable>
         <Button
           testID="save-button"
-          label={saving ? 'Saving…' : pro ? 'Save full size' : 'Save'}
+          label={saving ? (saveStage ?? 'Saving…') : pro ? 'Save full size' : 'Save'}
           icon={<DownloadIcon size={16} color={colors.black} />}
           onPress={save}
           disabled={saving || !full}

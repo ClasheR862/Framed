@@ -118,5 +118,6 @@ export function proposeFrame(analysis: SceneAnalysis, opts: ProposeOptions): Tar
     confidence: clamp01(0.35 * analysis.confidence + 0.65 * clamp01(best?.score ?? 0.4)),
     source: 'on-device',
     idea,
+    aspect: opts.aspect,
   };
 }

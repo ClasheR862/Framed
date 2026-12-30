@@ -241,6 +241,29 @@ await step('the scan you paid for survives leaving the camera', async () => {
   return had && left && body().includes('Re-scan');
 });
 
+await step('delete-all asks twice before it deletes', async () => {
+  await click('menu-button');
+  await sleep(400);
+  const opened = await click('menu-settings');
+  await sleep(700);
+  if (!opened) return false;
+  const before = JSON.parse(window.localStorage.getItem('cadre:photos') || '[]').length;
+  await click('erase-all');
+  await sleep(300);
+  // one tap only arms it: the photos are still there
+  const afterOneTap = JSON.parse(window.localStorage.getItem('cadre:photos') || '[]').length;
+  const armed = body().includes('Tap again');
+  await click('erase-all');
+  await sleep(900);
+  const afterTwoTaps = JSON.parse(window.localStorage.getItem('cadre:photos') || '[]').length;
+  await click('settings-back');
+  await sleep(600);
+  await click('library-button');
+  await sleep(700);
+  const empty = body().includes('Nothing developed yet');
+  return before > 0 && afterOneTap === before && armed && afterTwoTaps === 0 && empty;
+});
+
 console.log(report.join('\n'));
 console.log('\nBODY TAIL:', body().slice(-220));
 console.log('\nERRORS:', errors.length ? '\n' + errors.slice(0, 6).join('\n---\n') : 'none');
