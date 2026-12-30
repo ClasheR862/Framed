@@ -1,1 +1,183 @@
-# Framed
+# Cadre — camera coach & film lab for Android
+
+An Android-first recreation of the **Framed** (shootframed.com) core loop, built from a
+screen-by-screen teardown of the iOS app: point the camera, tap **✦**, it finds the shot,
+walks you into it with one instruction at a time, then you develop the photo like film.
+
+Research is in [`docs/framed-teardown.md`](docs/framed-teardown.md) (with three reference
+screenshots in `docs/reference/`). This README describes what has actually been built.
+
+| | |
+| --- | --- |
+| Stack | Expo SDK 58 / React Native 0.88 / TypeScript, no UI kit |
+| Runs on | Android (primary), iOS, and the web (used for the preview + headless smoke test) |
+| Engine | 100% on-device by default; optional cloud VLM scan |
+| Tests | 20 unit tests over the vision + film engine, plus a 21-step headless UI walk |
+| Accounts | none. No ads, no feed, no location, no analytics wired |
+
+---
+
+## What's in the app
+
+**Onboarding** — brand, the three beats (find the frame → develop it like film → finish it),
+straight into the camera. No account, no forced paywall.
+
+**Camera**
+- Live preview with the capture area masked to the chosen ratio (3:4, 4:5, 1:1, 9:16).
+- **Scan ✦** analyses the scene and proposes a frame: position, size, suggested zoom and a
+  one-word idea. On-device by default, cloud VLM if you configure an endpoint.
+- The **frame guide** is drawn exactly like the original: rounded rect, corner ticks, dashed
+  centre datum, crosshair, plus brackets around the tracked subject.
+- **One instruction at a time**, in film yellow, with a direction arrow: *Move your phone up*,
+  *Step back*, *Zoom 2x*, *Level it — rotate right*. The shutter ring turns yellow and the
+  phone haptics fire when you're lined up.
+- **Draw your own frame**: drag on the viewfinder to mark the shot; move it by dragging, resize
+  it from the corner handles. The coach then walks you into *your* frame.
+- Live tracking: analysis snapshots a few times a second, dead-reckoned between samples from the
+  accelerometer, so the frame sticks to the subject instead of stuttering.
+- Zoom pills (1x/2x/3x/5x) with the **suggested** one outlined; flash modes; front/back flip;
+  rule-of-thirds grid; horizon level line; scan counter.
+- **Demo scene**: when there's no usable camera (browser, emulator without a camera) a real
+  photograph takes over and *dragging aims it*, so the whole coach loop can be exercised.
+
+**Develop**
+- Tabs `Looks · Adjust · Effects · Frames` with yellow dot badges on tabs that have been touched.
+- **9 film looks**, each a full starting point (curve + colour matrix + effects): Clear, Honey,
+  Sienna (free) · Archive, Relic, Mono, N1600, Coast, Paper (Pro).
+- **Adjust**: exposure, contrast, highlights, shadows, whites, blacks, fade, temperature, tint,
+  saturation.
+- **Effects**: grain + grain size, halation, glow, vignette, light leak (+amber/coral/ice),
+  scratches, dust.
+- **Frames**: Plain, White, Paper, Black, **Negative** (35mm rebate with sprockets and edge print),
+  **Specs** (prints the settings strip), plus the **amber dot-matrix date stamp**.
+- Hold the photo to compare with the original; every edit is saved per photo, so any frame can be
+  re-opened and changed later.
+
+**Library** — the contact sheet: black sheet, numbered frames (`▶ 01`), look label, favourite and
+delete; tap to re-develop.
+
+**Settings / Pro** — scan engine (on-device / cloud + endpoint + key), grid, level, haptics,
+privacy statement, Pro sheet with a 3-day trial, monthly and yearly plans.
+
+Free tier: **3 scans a day, forever**. Pro: unlimited scans, all looks and frames, full-size export.
+
+---
+
+## Run it
+
+```bash
+npm install
+
+npm test               # 20 unit tests: guidance maths, framing, analysis, film engine, quota
+npm run typecheck      # tsc --noEmit, strict
+
+npm run web            # dev server in the browser (camera or demo scene)
+npm run export:web     # static build into dist/
+node smoke.mjs         # headless walk of the whole flow against dist/ (jsdom)
+```
+
+### On an Android phone or emulator
+
+You need JDK 17 and Android SDK 35 (Android Studio). This repo is a managed Expo project, so
+there is no `android/` folder checked in — generate and build it locally:
+
+```bash
+npx expo run:android          # builds + installs the debug app on the running device/emulator
+# or
+npx expo start                # dev client / Expo Go where supported
+npx eas build -p android      # cloud build when you're ready for an AAB
+```
+
+For the emulator, give it a camera or the app will fall back to the demo scene by itself
+(*Android Studio → AVD → Edit → Advanced → Camera: emulated/webcam*).
+
+---
+
+## Architecture
+
+```
+src/
+  brand.ts                 name, voice, free-scan allowance — the only place to rename the app
+  theme/                   tokens (black chrome, film yellow, cream, amber) + fonts
+  vision/
+    analysis.ts            on-device saliency: edge energy + chroma + centre bias, sky penalty
+    framing.ts             composition engine: rule-of-thirds anchors, headroom, fill, aspect
+    guidance.ts            the coach: one instruction at a time, tolerance, progress, tracking
+    tracker.ts             EMA subject tracking + accelerometer dead reckoning
+    cloud.ts               optional VLM scan client with region/quota/network error mapping
+  develop/
+    looks.ts               9 looks as data: curve id, light defaults, matrix, effects, swatch
+    engine.ts              the darkroom: LUTs, bloom, grain, leaks, scratches, frames, stamp
+    dotfont.ts             hand-drawn 5x7 dot-matrix face (no font file, no licensing)
+    io.ts                  base64 + jpeg decode/encode, identical on device and web
+  camera/
+    CameraStage.tsx        expo-camera wrapper + demo-scene fallback, snapshot/capture API
+    Viewfinder.tsx         grid, frame guide, subject brackets, level line, crop marks
+    useLevel.ts            roll angle from the accelerometer
+  screens/                 Onboarding, Camera, Develop, Library, Settings
+  state/store.tsx          photos, recipes, settings, quota, Pro; persisted to app storage
+  lib/                     storage, export, entitlements (billing boundary), quota
+server/cloud-scan.js       dependency-free Gemini/OpenAI proxy implementing the scan contract
+smoke.mjs                  headless jsdom walk: onboarding → scan → shoot → develop → library
+```
+
+Two deliberate choices:
+
+1. **The film engine is plain arithmetic over RGBA bytes.** No GPU shaders, no native modules.
+   That means the exact same code produces the exact same photo on Android, in a browser, and in
+   a Node test — and `npm test` can assert on real pixels.
+2. **Rendering is progressive.** The preview develops a ~760 px proxy (~50-120 ms), the export
+   develops a resized copy up to 3200 px. The original file is never mutated.
+
+---
+
+## Parity with Framed (iOS 2.0.1)
+
+| Framed feature | Cadre status |
+| --- | --- |
+| Auto frame (scan): framing + zoom + exposure + angle | ✅ on-device (subject, frame, zoom, level); cloud option gives a richer read |
+| Draw your own frame, then get guided into it | ✅ |
+| Live tracking + shutter lights when aligned | ✅ analysis snapshots + accelerometer dead reckoning |
+| One-line guidance ("Move your phone up") | ✅ |
+| Ratios 3:4 / 4:5 / 1:1 / 9:16 | ✅ |
+| Front camera, flash, zoom presets | ✅ |
+| Manual ISO / shutter / exposure compensation, RAW | ❌ needs Camera2Interop + DNG (next milestone; see below) |
+| 200+ poses with live overlay | ❌ not in this milestone |
+| Film looks, light, colour, effects | ✅ light + effects + 9 looks; **HSL mixers, curves editor and calibration are not built yet** |
+| Frames: Plain/White/Paper/Black/Negative/Specs | ✅ all six |
+| Amber date stamp | ✅ |
+| Re-editable library, import, save, share | ✅ library + save to gallery; **import from Photos and share sheet are next** |
+| Subscriptions | ⛔️ mocked behind `src/lib/entitlements.ts` (no Play Billing yet) |
+| No account, no ads, no location | ✅ |
+
+### Deliberate differences (from their 1★ reviews)
+
+- Free scans are plentiful and never region-locked; if the cloud engine fails the on-device
+  coach takes over silently instead of showing "Scanning isn't available in your region".
+- A visible "Reset" and no fake review prompts.
+- Subscription **and** a lifetime option is the intended pricing shape; the paywall is honest
+  about the demo build.
+
+---
+
+## Next milestones
+
+1. **Billing**: `react-native-iap` or RevenueCat behind `entitlements.ts`, Play Console products
+   `cadre_pro_monthly` / `cadre_pro_yearly` / `cadre_pro_lifetime`.
+2. **Camera depth**: CameraX via a config plugin or `expo-camera`'s Camera2 interop for manual
+   ISO/shutter, DNG capture, true tap-to-focus and pinch-to-zoom on the preview.
+3. **Poses**: pose browser + ghosted overlay on the live preview (content work, not code work).
+4. **Colour**: HSL mixer, RGB/curve editor, calibration; move the engine to AGSL `RuntimeShader`
+   for 60 fps on the preview at full resolution.
+5. **Import & share**: photo picker, Android share sheet targets (Google Photos → Cadre),
+   Instagram share.
+6. **Analytics**: PostHog/Mixpanel with a random install id, mirroring the events in the teardown.
+
+---
+
+## Naming
+
+The app is called **Cadre** and uses its own copy, look names and icon. It deliberately shares
+*visual language* with Framed (black chrome, film yellow, cream contact sheets, amber dot-matrix
+stamps) but not its name, brand or assets — a clone published under the original's name would be
+trademark infringement. Rename in one place: `src/brand.ts`.
