@@ -2,23 +2,30 @@
 
 ## Preview (no install)
 
-**→ https://clasher862.github.io/Framed/**
+**→ https://clasher862.github.io/Framed/** — *not live yet; see below.*
 
-That link is built and published by [`.github/workflows/pages.yml`](.github/workflows/pages.yml)
-on every push to `main`, so it always reflects the merged code. It runs the typecheck, the unit
-tests, `expo export` with the Pages sub-path (`PAGES_BASE_URL=/Framed/`, handled in
-`app.config.js`) and then deploys.
+[`.github/workflows/pages.yml`](.github/workflows/pages.yml) builds the web app on every push to
+`main` (typecheck → unit tests → `expo export` with the Pages sub-path via `app.config.js`) and
+publishes it. Two things are needed before that URL answers, and neither can be done from a
+workflow:
 
-Switch it on once: **Settings → Pages → Build and deployment → Source: GitHub Actions.**
+| Requirement | State | How to satisfy it |
+| --- | --- | --- |
+| A Pages site exists for the repo | **missing** (`GET /repos/…/pages` → 404) | Settings → Pages → Build and deployment → **Source: GitHub Actions** |
+| Repo may use Pages | **private repo** — Pages on private repos needs **GitHub Pro** | upgrade, or make the repo public (Settings → General → Danger Zone) |
 
-Two caveats worth knowing:
+Until then the workflow does not fail: it still builds, still runs the tests, and uploads the whole
+finished site as a downloadable `cadre-web` zip on the run's summary page — open `index.html` from
+it, or hand the folder to any static host. Once Pages exists, the deploy job runs by itself.
 
-- GitHub Pages for a **private** repository needs GitHub Pro; on a free plan either make the repo
-  public or use a host you already pay for. The published site is public either way.
-- The preview is the **web** build. The camera falls back to the built-in demo scene there (browsers
-  can't get a camera inside an iframe), so drag on the viewfinder to aim it. The real camera, RAW
-  saving, haptics and media-library export only exist in the Android build.
+**Alternative host (no GitHub settings at all):** [`vercel.json`](vercel.json) is included —
+`vercel --prod`, or import the repo in Vercel with the defaults it declares
+(`npm ci` · `npx expo export --platform web --output-dir dist` · output `dist`), gives a working
+URL with the repo private.
 
+The preview is the **web** build: the camera falls back to the built-in demo scene there (browsers
+can't open a camera inside an iframe), so drag the viewfinder to aim it. The real camera, RAW
+saving, haptics and media-library export only exist in the Android build.
 
 An Android-first recreation of the **Framed** (shootframed.com) core loop, built from a
 screen-by-screen teardown of the iOS app: point the camera, tap **✦**, it finds the shot,

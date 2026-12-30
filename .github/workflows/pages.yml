@@ -3,8 +3,16 @@ name: Preview (GitHub Pages)
 # Builds the web version of Cadre and publishes it to GitHub Pages, so there is always a
 # clickable preview of the app next to the code.
 #
-# One-time setup: Settings → Pages → Build and deployment → Source: "GitHub Actions".
-# After that every push to main (or a manual run of this workflow) redeploys the preview.
+# Requirement, once: a Pages site must exist for the repo.
+#   Public repo  → Settings → Pages → Build and deployment → Source: "GitHub Actions"  (free)
+#   Private repo → the same switch, but Pages on private repos needs GitHub Pro.
+# Until then this workflow still builds, still runs the tests, and still publishes the
+# built site as a downloadable artifact — it just skips the deploy and says why, instead
+# of failing with a red X on a repository setting.
+#
+# The site cannot enable itself: actions/configure-pages `enablement: true` needs a PAT or
+# App token with administration:write + pages:write, and GITHUB_TOKEN is not allowed to
+# create a Pages site. That is why this workflow can only report the requirement.
 
 on:
   push:
@@ -13,15 +21,62 @@ on:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
   group: pages
   cancel-in-progress: true
 
 jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+    outputs:
+      enabled: ${{ steps.check.outputs.enabled }}
+    steps:
+      - id: check
+        name: Is a Pages site configured?
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set +e
+          code=$(curl -s -o /tmp/pages.json -w '%{http_code}' \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${GITHUB_REPOSITORY}/pages")
+          echo "Pages API answered $code"
+          cat /tmp/pages.json 2>/dev/null || true
+          if [ "$code" = "200" ]; then
+            echo "enabled=yes" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=no" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Explain what to do when Pages is off
+        if: steps.check.outputs.enabled != 'yes'
+        run: |
+          {
+            echo "### Preview not published yet — one setting is missing"
+            echo ""
+            echo "GitHub has no Pages site for \`${GITHUB_REPOSITORY}\` (the API answered as above),"
+            echo "so there is nothing for this workflow to deploy to. The build below still runs and"
+            echo "producing \`cadre-web\` means you can download the whole site as a zip from this run."
+            echo ""
+            echo "**To turn the link on**"
+            echo ""
+            echo "1. Repo **Settings → Pages → Build and deployment → Source: GitHub Actions**."
+            echo "2. Re-run this workflow (Actions → Preview (GitHub Pages) → Run workflow)."
+            echo ""
+            echo "If step 1 shows an upgrade prompt instead of a source picker, the repo is private on a"
+            echo "free plan — Pages on private repos needs GitHub Pro. Either upgrade, or make the repo"
+            echo "public (Settings → General → Danger Zone → Change visibility), and the free switch appears."
+            echo ""
+            echo "**Expected URL once enabled:** https://$(echo "${GITHUB_REPOSITORY_OWNER}" | tr '[:upper:]' '[:lower:]').github.io/${GITHUB_REPOSITORY#*/}/"
+          } >> "$GITHUB_STEP_SUMMARY"
+
   build:
+    needs: preflight
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -50,13 +105,28 @@ jobs:
       - name: Add 404 fallback
         run: cp build/index.html build/404.html
 
-      - uses: actions/upload-pages-artifact@v3
+      # Always available: the finished site as one zip, so the preview can be opened
+      # (or handed to any static host) even if Pages is never enabled.
+      - name: Publish the built site as a downloadable artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: cadre-web
+          path: build
+          retention-days: 30
+
+      - name: Stage for Pages
+        if: needs.preflight.outputs.enabled == 'yes'
+        uses: actions/upload-pages-artifact@v3
         with:
           path: build
 
   deploy:
-    needs: build
+    needs: [preflight, build]
+    if: needs.preflight.outputs.enabled == 'yes'
     runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
