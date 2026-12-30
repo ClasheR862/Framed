@@ -42,6 +42,7 @@ import { useLevel } from '../camera/useLevel';
 import { analyzeFrame } from '../vision/analysis';
 import { proposeFrame } from '../vision/framing';
 import { computeGuidance, formatZoom } from '../vision/guidance';
+import { formatDistance } from '../vision/optics';
 import { SubjectTracker } from '../vision/tracker';
 import { cloudScan, CloudScanError } from '../vision/cloud';
 import { ASPECTS, clamp01, type AspectId, type Rect, type TargetFrame } from '../vision/types';
@@ -95,6 +96,7 @@ export function CameraScreen() {
   const [aspect, setAspect] = useState<AspectId>(() => sessionAspect ?? '3:4');
   const [facing, setFacing] = useState<CameraType>('back');
   const [flash, setFlash] = useState<FlashMode>('off');
+  const [torch, setTorch] = useState(false);
   const [zoomPreset, setZoomPreset] = useState(1);
   const [target, setTarget] = useState<TargetFrame | null>(() => sessionTarget);
   const [tracked, setTracked] = useState<Rect | null>(() => sessionTracked);
@@ -460,7 +462,7 @@ export function CameraScreen() {
           ref={stageRef}
         facing={facing}
         flash={flash}
-        torch={false}
+        torch={torch}
         zoom={zoomPercent}
         demo={isDemo}
         demoView={demoView}
@@ -520,8 +522,9 @@ export function CameraScreen() {
           </Txt>
         </Pressable>
 
-        <Txt variant="micro" color="rgba(255,255,255,0.85)">
+        <Txt testID="readout" variant="micro" color="rgba(255,255,255,0.85)">
           {formatZoom(zoomPreset)} · {Math.abs(roll) < 1.2 ? 'LEVEL' : `${roll > 0 ? '+' : ''}${roll.toFixed(1)}°`}
+          {guidance.range ? ` · ≈${formatDistance(guidance.range.now)}` : ''}
         </Txt>
 
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
@@ -648,7 +651,23 @@ export function CameraScreen() {
           </Pressable>
 
           <View style={styles.sideCol}>
+            {!isDemo && Platform.OS !== 'web' ? (
+              <Pressable
+                testID="torch-button"
+                onPress={() => {
+                  setTorch((t) => !t);
+                  bump();
+                }}
+                style={[styles.torchChip, torch && styles.torchChipOn]}
+                hitSlop={8}
+              >
+                <Txt variant="micro" color={torch ? colors.yellow : colors.white} style={{ fontSize: 9, letterSpacing: 0.5 }}>
+                  LIGHT
+                </Txt>
+              </Pressable>
+            ) : null}
             <Pressable
+              testID="flash-button"
               onPress={() => {
                 setFlash((f) => (f === 'off' ? 'auto' : f === 'auto' ? 'on' : 'off'));
                 bump();
@@ -657,6 +676,9 @@ export function CameraScreen() {
               hitSlop={8}
             >
               {flash === 'off' ? <FlashOffIcon size={19} color={colors.white} /> : <FlashIcon size={19} color={colors.yellow} />}
+              <Txt variant="micro" color={flash === 'off' ? colors.textFaint : colors.yellow} style={{ fontSize: 8, marginTop: 2 }}>
+                {flash === 'off' ? 'OFF' : flash.toUpperCase()}
+              </Txt>
             </Pressable>
             <Pressable
               onPress={() => {
@@ -979,6 +1001,17 @@ const styles = StyleSheet.create({
   zoomSuggested: { borderWidth: 1, borderColor: colors.yellow },
   controlsRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 },
   sideBtn: { alignItems: 'center', width: 46 },
+  torchChip: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: 46,
+    paddingVertical: 5,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.4)',
+    marginBottom: 10,
+  },
+  torchChipOn: { backgroundColor: 'rgba(245,228,0,0.2)', borderColor: colors.yellow },
   sideCol: { width: 46, alignItems: 'center' },
   shutterOuter: {
     width: 76,

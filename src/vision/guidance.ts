@@ -1,5 +1,6 @@
 import type { AspectId, Rect, SceneAnalysis, TargetFrame, AimDirection, Guidance } from './types';
 import { clamp01, rectCenter } from './types';
+import { distanceFromHeight, speakableGap } from './optics';
 
 /**
  * Guidance maths.
@@ -76,6 +77,7 @@ export function computeGuidance(input: GuidanceInput): Guidance {
       arrow: null,
       progress: 0,
       error: { dx: 0, dy: 0, scale: 0, roll },
+      range: null,
     };
   }
 
@@ -108,11 +110,16 @@ export function computeGuidance(input: GuidanceInput): Guidance {
   const wordOf = (d: AimDirection) =>
     d === 'up' ? 'up' : d === 'down' ? 'down' : d === 'left' ? 'left' : 'right';
 
+  // how far away the subject is, and how far away the frame wants it
+  const nowM = distanceFromHeight(tracked.h, { zoom });
+  const wantM = distanceFromHeight(target.subject.h, { zoom: targetZoom });
+  const range = nowM !== null && wantM !== null ? { now: nowM, want: wantM } : null;
+
   const nearEnough = positionError <= TOLERANCE.position;
   const sizeOk = Math.abs(scaleError) <= TOLERANCE.scale;
   const levelOk = rollError <= TOLERANCE.roll;
 
-  const base = { progress, error: { dx, dy, scale: scaleError, roll } };
+  const base = { progress, error: { dx, dy, scale: scaleError, roll }, range };
 
   if (nearEnough && sizeOk && levelOk) {
     return { ...base, kind: 'ready', label: 'Hold it there', arrow: null, progress: 1 };
@@ -121,10 +128,13 @@ export function computeGuidance(input: GuidanceInput): Guidance {
     return { ...base, kind: 'zoom', label: `Zoom ${formatZoom(targetZoom)}`, arrow: null };
   }
   if (!sizeOk && positionError <= 0.12) {
+    // say how far, when the estimate is worth trusting
+    const gap = range ? speakableGap(Math.abs(range.want - range.now)) : null;
+    const verb = scaleError > 0 ? 'Step back' : 'Move closer';
     return {
       ...base,
       kind: 'scale',
-      label: scaleError > 0 ? 'Step back' : 'Move closer',
+      label: gap ? `${verb} ≈${gap}` : verb,
       arrow: null,
     };
   }

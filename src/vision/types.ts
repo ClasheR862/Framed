@@ -69,6 +69,12 @@ export type Guidance = {
   progress: number;
   /** normalised errors, useful for the debug HUD */
   error: { dx: number; dy: number; scale: number; roll: number };
+  /**
+   * Metres to the subject as it stands, and the distance the scanned frame wants.
+   * Estimates from apparent size and an assumed adult height — null when the box is
+   * too small to say anything honest.
+   */
+  range?: { now: number; want: number } | null;
 };
 
 export const ASPECTS: Record<AspectId, number> = {

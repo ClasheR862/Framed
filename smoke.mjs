@@ -264,6 +264,41 @@ await step('delete-all asks twice before it deletes', async () => {
   return before > 0 && afterOneTap === before && armed && afterTwoTaps === 0 && empty;
 });
 
+await step('the viewfinder reads out the distance once it has a subject', async () => {
+  // the erase test left us on the contact sheet
+  await click('library-back');
+  await sleep(700);
+  if (!q('shutter')) return false;
+  await click('scan-button');
+  await sleep(1800);
+  const text = q('readout')?.textContent ?? '';
+  return /≈[\d.]+ (cm|m)/.test(text);
+});
+
+await step('no torch switch where the platform has none', async () => !q('torch-button'));
+
+await step('a frame asks twice before it deletes', async () => {
+  // shoot one frame, come back through Develop the way you would
+  await click('shutter');
+  await sleep(2000);
+  if (!body().includes('Develop')) return false;
+  await click('develop-back');
+  await sleep(700);
+  await click('library-button');
+  await sleep(800);
+  const count = () => Number((body().match(/(\d+) FRAMES?/) ?? [])[1] ?? -1);
+  const before = count();
+  const del = document.querySelector('[data-testid^="delete-"]');
+  if (!del || before < 1) return false;
+  del.click();
+  await sleep(350);
+  const stillThere = count();
+  document.querySelector(String.raw`[data-testid^="delete-"]`).click();
+  await sleep(700);
+  const gone = count();
+  return stillThere === before && gone === before - 1;
+});
+
 console.log(report.join('\n'));
 console.log('\nBODY TAIL:', body().slice(-220));
 console.log('\nERRORS:', errors.length ? '\n' + errors.slice(0, 6).join('\n---\n') : 'none');

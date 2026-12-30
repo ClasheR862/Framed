@@ -84,6 +84,9 @@ export function SettingsScreen() {
                 style={styles.input}
               />
               <Txt variant="micro" color={colors.textFaint} style={{ marginTop: 8 }}>
+                The key is kept in the device keystore, not in the app's settings file.
+              </Txt>
+              <Txt variant="micro" color={colors.textFaint} style={{ marginTop: 4 }}>
                 See server/cloud-scan.js in the repo for a 90-line proxy.
               </Txt>
             </View>
@@ -130,7 +133,8 @@ export function SettingsScreen() {
             Privacy
           </Txt>
           <Txt variant="body" color={colors.textDim} style={{ marginTop: space.s }}>
-            No account, no sign-in, no ads, no location. Photos and edits live on this device.
+            No account, no sign-in, no ads, no location. Photos, edits and your cloud key live on this
+            device — the key in the platform keystore.
             {settings.scanEngine === 'cloud'
               ? ' With cloud scan on, one downscaled frame per scan is sent to the endpoint you configured.'
               : ' Scans never leave the phone while the on-device engine is selected.'}
@@ -182,11 +186,13 @@ export function SettingsScreen() {
           <Txt variant="caption" color={colors.textFaint} style={{ marginTop: 4 }}>
             Version 0.1.0 · {brand.year} · built for Android
           </Txt>
-          <Pressable onPress={() => setPro(false)} style={{ marginTop: space.m }} hitSlop={8}>
-            <Txt variant="micro" color={colors.textFaint}>
-              Reset Pro (dev)
-            </Txt>
-          </Pressable>
+          {__DEV__ ? (
+            <Pressable onPress={() => setPro(false)} style={{ marginTop: space.m }} hitSlop={8}>
+              <Txt variant="micro" color={colors.textFaint}>
+                Reset Pro (dev)
+              </Txt>
+            </Pressable>
+          ) : null}
         </View>
       </ScrollView>
 

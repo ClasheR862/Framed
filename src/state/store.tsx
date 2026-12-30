@@ -3,6 +3,7 @@ import type { AspectId } from '../vision/types';
 import type { Recipe } from '../develop/types';
 import { sanitizeRecipe, starterRecipe } from '../develop/looks';
 import { deletePhotoBytes, eraseAll, newId, readJson, webBlobStore, writeJson } from '../lib/storage';
+import { clearAllSecrets, readSecret, writeSecret } from '../lib/secrets';
 import { consumeScan, refundScan as refundQuota, rollQuota, type QuotaState } from '../lib/quota';
 import { forgetEntryPixels } from '../lib/photoSource';
 import { brand } from '../brand';
@@ -128,6 +129,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       ]);
       if (savedPhotos) setPhotos(sanitizePhotos(savedPhotos));
       if (savedSettings) setSettings({ ...defaultSettings, ...savedSettings });
+      // the cloud key is not in that document: it lives in the platform keystore
+      const savedKey = await readSecret('cloudKey');
+      if (savedKey) setSettings((prev) => ({ ...prev, cloudKey: savedKey }));
       if (typeof savedPro === 'boolean') setProState(savedPro);
       if (savedQuota) setQuota(savedQuota);
       if (savedPoses) setFavoritePoses(savedPoses);
@@ -147,7 +151,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         ? photos.map((p) => (p.uri.startsWith('data:') ? { ...p, uri: '' } : p))
         : photos;
       void writeJson('photos', forDisk);
-      void writeJson('settings', settings);
+      const { cloudKey, ...settingsForDisk } = settings;
+      void writeJson('settings', settingsForDisk);
+      void writeSecret('cloudKey', cloudKey);
       void writeJson('pro', pro);
       void writeJson('quota', quota);
       void writeJson('favoritePoses', favoritePoses);
@@ -187,6 +193,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     // bytes first, so a failure to wipe the store cannot leave files with no owner
     await Promise.all(photos.map((p) => deletePhotoBytes(p.id).catch(() => undefined)));
     await eraseAll();
+    await clearAllSecrets();
     photos.forEach((p) => forgetEntryPixels(p.id));
     // keep the entitlement: it is a purchase, not something the user authored
     setPhotos([]);

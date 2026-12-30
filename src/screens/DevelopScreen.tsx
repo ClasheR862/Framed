@@ -456,6 +456,11 @@ export function DevelopScreen({ photoId }: { photoId: string }) {
                 );
               })}
             </View>
+            {loadState === 'missing' ? (
+              <Txt variant="micro" color={colors.coral} style={{ marginTop: space.m }}>
+                Frame previews need the original photo, which is no longer on this device.
+              </Txt>
+            ) : null}
             <Pressable
               onPress={() => patch({ dateStamp: !recipe.dateStamp, dateText: recipe.dateText || formatStamp(new Date(entry.createdAt)) })}
               style={styles.toggleRow}
