@@ -284,3 +284,44 @@ Answers to §10, and what they mean for the build:
 
 What is explicitly *not* in this milestone: 200+ poses, RAW/DNG and manual ISO/shutter, HSL
 mixers/curves/calibration, photo import, share sheet, real Play Billing.
+
+---
+
+## 12. The pose library, built (2026-12-30)
+
+Framed's headline 2.0 feature is "200+ poses": studio photographs of models, grouped by mood, with
+a live guide over the camera. Copying that literally would mean licensing or shooting hundreds of
+photos — not something an indie Android build can do honestly, and not something that survives a
+download budget. So Cadre solves the same problem with a rig.
+
+**What we shipped**
+
+| Axis | Values | Why |
+| --- | --- | --- |
+| Body archetype | 28 (`stand`, `hands-hips`, `lean-wall`, `contrapposto`, `jump`, `sit-step`, `lie-side`, `hug-knees`, `crouch-hero`, `back-view`, …) | the actually different shapes a human makes |
+| Variant | 1–2 per archetype (arms crossed low/high, elbows in/out, foot up, full turn, tuck, chin on knee…) | changes the skeleton, not the copy |
+| Side | left and mirrored right on the 20 asymmetric archetypes | which way the body faces matters against real light |
+| Crop | full / three-quarter / half / close, as applicable | a close-up is a different instruction: step in, crop at the chest |
+| **Total** | **334 distinct overlays** | 28 archetypes × 55 variants × sides × crops |
+
+Each pose stores a 14-joint skeleton in normalised frame coordinates, a mood, two or three settings
+it suits, a camera height, and four cues: the crop, two body instructions, the camera height. A
+pose costs ~1 KB of TS and nothing at runtime, because it is drawn — `react-native-svg` — rather
+than decoded.
+
+**Deliberate differences from the original**
+
+- Their poses are photographs of someone else's body; ours are skeletons. A skeleton is honest
+  about what the app can actually check, and it does not lie about someone's proportions.
+- Their live guide needs on-device pose estimation to compare your body to the photo. We have no
+  ML dependency, so the overlay *is* the instruction: line your body up with the shape, and the
+  crop/height/step cues do the rest. When a pose-detection pass lands (ML Kit, optional), the same
+  rigs become the ground truth to compare against — no data changes needed.
+- Free: the whole library, forever. Gating poses behind Pro is exactly the wall that produced their
+  1★ reviews; only scans and exports are metered here.
+
+**Verified**: `src/poses/poses.test.ts` (8 assertions over the whole library — count, unique ids and
+names, cue lengths, that the head stays in frame, that every "right" pose is an exact mirror of its
+"left" twin, that search ranks names above tags, that filters and mood counts agree), the 29-step
+jsdom walk (browse → search → open a cue sheet → use in camera → step the guide → shoot), and a
+rasterised contact strip of twelve rigs at `docs/reference/pose-rig-check.png`.

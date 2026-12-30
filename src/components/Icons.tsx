@@ -210,3 +210,22 @@ export const IconArrow = ({ direction, size = 16, color = '#0A0A0A' }: { directi
     </Svg>
   );
 };
+
+/** a body silhouette in a frame — the pose library mark */
+export function PoseIcon({ size = 20, color = '#FFFFFF', strokeWidth = 1.5 }: IconProps) {
+  return (
+    <Svg {...base(size)} fill="none">
+      <Circle cx="12" cy="6.4" r="2.4" stroke={color} strokeWidth={strokeWidth} />
+      <Path d="M12 8.8v5.4M12 14.2l-2.6 5.2M12 14.2l2.6 5.2M8.2 11.2l3.8-1 3.8 1" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round" />
+    </Svg>
+  );
+}
+
+export function SearchIcon({ size = 16, color = '#FFFFFF', strokeWidth = 1.7 }: IconProps) {
+  return (
+    <Svg {...base(size)} fill="none">
+      <Circle cx="10.6" cy="10.6" r="6.2" stroke={color} strokeWidth={strokeWidth} />
+      <Path d="M15.2 15.2 20 20" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" />
+    </Svg>
+  );
+}

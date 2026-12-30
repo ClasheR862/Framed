@@ -14,6 +14,7 @@ import { OnboardingScreen } from './src/screens/OnboardingScreen';
 import { CameraScreen } from './src/screens/CameraScreen';
 import { DevelopScreen } from './src/screens/DevelopScreen';
 import { LibraryScreen } from './src/screens/LibraryScreen';
+import { PosesScreen } from './src/screens/PosesScreen';
 import { SettingsScreen } from './src/screens/SettingsScreen';
 
 export default function App() {
@@ -70,6 +71,8 @@ function Router() {
       return <DevelopScreen key={route.photoId} photoId={route.photoId} />;
     case 'library':
       return <LibraryScreen />;
+    case 'poses':
+      return <PosesScreen />;
     case 'settings':
       return <SettingsScreen />;
     default:

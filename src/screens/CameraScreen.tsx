@@ -17,6 +17,10 @@ import { colors, radii, space } from '../theme/tokens';
 import { Txt } from '../components/Txt';
 import { Pill, Sheet, Toast, Button } from '../components/Controls';
 import { ProSheet } from '../components/ProSheet';
+import { PoseBar, PoseBarIdle } from '../components/PoseBar';
+import { PoseFigure } from '../poses/PoseFigure';
+import { POSE_COUNT, getPose } from '../poses/library';
+import { FRAMING_LABEL } from '../poses/types';
 import {
   ScanIcon,
   FlashIcon,
@@ -30,6 +34,7 @@ import {
   StackIcon,
   GridIcon,
   SlidersIcon,
+  PoseIcon,
 } from '../components/Icons';
 import { CameraStage, type CameraStageHandle } from '../camera/CameraStage';
 import { Grid, FrameGuide, SubjectBrackets, LevelLine, CropMarks } from '../camera/Viewfinder';
@@ -49,7 +54,7 @@ import { brand } from '../brand';
 const ASPECT_OPTIONS: AspectId[] = ['3:4', '4:5', '1:1', '9:16'];
 const ZOOM_PRESETS = [1, 2, 3, 5];
 
-type SheetKind = 'none' | 'ratio' | 'menu';
+type SheetKind = 'none' | 'ratio' | 'menu' | 'pose';
 
 /** largest rect of `aspect` that fits in w×h, centred */
 function cropRect(w: number, h: number, aspect: number) {
@@ -66,7 +71,7 @@ function cropRect(w: number, h: number, aspect: number) {
 export function CameraScreen() {
   const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
-  const { settings, updateSettings, takeScan, scansLeft, pro, addPhoto } = useApp();
+  const { settings, updateSettings, takeScan, scansLeft, pro, addPhoto, activePoseId, setActivePose } = useApp();
   const nav = useNav();
   /** the camera screen stays mounted underneath Develop/Library — release the hardware */
   const active = nav.route.name === 'camera';
@@ -91,6 +96,12 @@ export function CameraScreen() {
   const [drawing, setDrawing] = useState(false);
   const [draft, setDraft] = useState<Rect | null>(null);
   const [lastReady, setLastReady] = useState(false);
+  const [poseStep, setPoseStep] = useState(0);
+
+  const activePose = useMemo(() => getPose(activePoseId), [activePoseId]);
+  useEffect(() => {
+    setPoseStep(0);
+  }, [activePoseId]);
 
   const aspectNum = ASPECTS[aspect];
   const crop = useMemo(() => cropRect(width, height, aspectNum), [width, height, aspectNum]);
@@ -426,6 +437,9 @@ export function CameraScreen() {
           state={ready ? 'ready' : target ? 'guided' : drawing ? 'drawing' : 'idle'}
           showHandles={!!target && !ready}
         />
+        {activePose ? (
+          <PoseFigure pose={activePose} width={viewportW} height={viewportH} color={colors.yellow} ghost opacity={0.66} />
+        ) : null}
         <LevelLine width={viewportW} height={viewportH} roll={roll} visible={settings.showLevel && !target} />
       </View>
       <View pointerEvents="none" style={StyleSheet.absoluteFill}>
@@ -481,6 +495,17 @@ export function CameraScreen() {
 
       {/* bottom chrome */}
       <View style={[styles.bottom, { paddingBottom: Math.max(insets.bottom, 14) }]}>
+        {activePose ? (
+          <PoseBar
+            pose={activePose}
+            step={poseStep}
+            onOpen={() => setSheet('pose')}
+            onNext={() => setPoseStep((i) => (i + 1) % activePose.cues.length)}
+          />
+        ) : (
+          <PoseBarIdle count={POSE_COUNT} onPress={() => nav.push({ name: 'poses' })} />
+        )}
+
         <View testID="guidance" style={styles.guidanceRow}>
           {scanning ? (
             <Txt variant="caption" color={colors.yellow}>
@@ -511,7 +536,7 @@ export function CameraScreen() {
           )}
         </View>
 
-        {target ? (
+        {activePose ? null : target ? (
           <View style={styles.ideaRow}>
             <SparkIcon size={11} color={colors.yellow} />
             <Txt variant="micro" color={colors.textDim} style={{ marginLeft: 6 }}>
@@ -669,6 +694,24 @@ export function CameraScreen() {
           </View>
         </Pressable>
         <Pressable
+          testID="menu-poses"
+          style={styles.menuRow}
+          onPress={() => {
+            setSheet('none');
+            nav.push({ name: 'poses' });
+          }}
+        >
+          <View style={styles.menuIcon}>
+            <PoseIcon size={18} color={colors.text} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Txt variant="body">Pose library</Txt>
+            <Txt variant="caption" color={colors.textDim}>
+              {POSE_COUNT} shapes — pick one and the viewfinder shows it
+            </Txt>
+          </View>
+        </Pressable>
+        <Pressable
           style={styles.menuRow}
           onPress={() => {
             setSheet('none');
@@ -722,6 +765,73 @@ export function CameraScreen() {
           </Pressable>
         )}
         <Button label="Close" variant="ghost" onPress={() => setSheet('none')} style={{ marginTop: space.m }} />
+      </Sheet>
+
+      <Sheet visible={sheet === 'pose'} onClose={() => setSheet('none')} title={activePose ? FRAMING_LABEL[activePose.framing] : 'Pose'}>
+        {activePose ? (
+          <View>
+            <View style={{ flexDirection: 'row', gap: space.l, alignItems: 'center' }}>
+              <View style={styles.posePreview}>
+                <PoseFigure pose={activePose} width={74} height={99} color={colors.yellow} showJoints />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Txt variant="label" color={colors.yellow}>
+                  {activePose.mood}
+                </Txt>
+                <Txt variant="title" style={{ fontSize: 20, marginTop: 4 }}>
+                  {activePose.short}
+                </Txt>
+                <Txt variant="caption" color={colors.textDim} style={{ marginTop: 5 }}>
+                  {FRAMING_LABEL[activePose.framing]} · facing {activePose.side}
+                </Txt>
+              </View>
+            </View>
+
+            <View style={{ marginTop: space.l }}>
+              {activePose.cues.map((cue, i) => {
+                const now = i === poseStep;
+                return (
+                  <Pressable
+                    key={cue}
+                    testID={`pose-cue-${i}`}
+                    onPress={() => setPoseStep(i)}
+                    style={[styles.poseCue, now && styles.poseCueActive]}
+                  >
+                    <Txt variant="micro" color={now ? colors.black : colors.textDim} style={{ fontSize: 9 }}>
+                      {i + 1}
+                    </Txt>
+                    <Txt variant="caption" color={now ? colors.black : colors.text} style={{ flex: 1, marginLeft: 8 }}>
+                      {cue}
+                    </Txt>
+                  </Pressable>
+                );
+              })}
+            </View>
+
+            <View style={{ flexDirection: 'row', gap: space.s, marginTop: space.m }}>
+              <Button
+                label="Change pose"
+                variant="ghost"
+                onPress={() => {
+                  setSheet('none');
+                  nav.push({ name: 'poses' });
+                }}
+                style={{ flex: 1 }}
+              />
+              <Button
+                label="Remove"
+                variant="ghost"
+                testID="pose-remove"
+                onPress={() => {
+                  setActivePose(null);
+                  setSheet('none');
+                }}
+                style={{ flex: 1 }}
+              />
+            </View>
+            <Button label="Back to shooting" onPress={() => setSheet('none')} style={{ marginTop: space.s }} />
+          </View>
+        ) : null}
       </Sheet>
 
       <ProSheet visible={proSheet.open} reason={proSheet.reason} onClose={() => setProSheet({ open: false })} />
@@ -850,4 +960,26 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   toastWrap: { position: 'absolute', left: 0, right: 0, alignItems: 'center' },
+  posePreview: {
+    width: 82,
+    height: 108,
+    borderRadius: radii.m,
+    borderWidth: 1,
+    borderColor: colors.line,
+    backgroundColor: colors.blackSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  poseCue: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 9,
+    paddingHorizontal: 10,
+    borderRadius: radii.s,
+    marginBottom: 4,
+    backgroundColor: colors.blackSoft,
+    borderWidth: 1,
+    borderColor: colors.line,
+  },
+  poseCueActive: { backgroundColor: colors.yellow, borderColor: colors.yellow },
 });

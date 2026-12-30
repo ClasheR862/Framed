@@ -52,6 +52,23 @@ const click = async (id) => {
   return true;
 };
 const body = () => window.document.body.textContent.replace(/\s+/g, ' ').trim();
+const clickText = async (label, ms = 220) => {
+  const el = [...window.document.querySelectorAll('div')].find((d) => (d.textContent || '').trim() === label);
+  if (!el) return false;
+  el.click();
+  await sleep(ms);
+  return true;
+};
+/** RN Web TextInput is a real <input>; React needs the native setter + an input event */
+const type = async (id, text) => {
+  const el = q(id);
+  if (!el) return false;
+  const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set;
+  setter?.call(el, text);
+  el.dispatchEvent(new window.Event('input', { bubbles: true }));
+  await sleep(300);
+  return true;
+};
 
 const report = [];
 const step = async (name, fn) => {
@@ -73,6 +90,44 @@ await step('scan produces a frame', async () => {
   const ok = await click('scan-button');
   await sleep(1200);
   return ok && (body().includes('Re-scan') || body().includes('Hold it there') || body().includes('Move your phone'));
+});
+await step('pose bar invites you in', async () => {
+  const ok = await click('pose-bar-idle');
+  await sleep(700);
+  return ok && body().includes('Every pose');
+});
+await step('the pose library renders cards', () => !!q('pose-hands-hips-wide-l-full') && body().includes('Hands on Hips'));
+await step('search narrows to a pose', async () => {
+  const ok = await type('poses-search', 'jump');
+  const hits = [...window.document.querySelectorAll('[data-testid^="pose-"]')].length;
+  return ok && body().includes('Jump') && hits > 0;
+});
+await step('clearing the search restores the library', async () => {
+  await type('poses-search', '');
+  await sleep(400);
+  return !!q('pose-hands-hips-wide-l-full') && body().includes('Every pose');
+});
+await step('a pose opens a guide with cues', async () => {
+  await click('pose-hands-hips-wide-l-full');
+  await sleep(500);
+  return body().includes('Hands on Hips') && body().includes('Use in camera');
+});
+await step('use in camera puts the shape in the viewfinder', async () => {
+  const ok = await clickText('Use in camera', 700);
+  return ok && !!q('pose-bar') && body().includes('Hands on Hips');
+});
+await step('the live guide steps through its cues', async () => {
+  const before = body().includes('1/4') || body().includes('1/3');
+  const ok = await click('pose-next');
+  await sleep(250);
+  return before && ok && (body().includes('2/4') || body().includes('2/3'));
+});
+await step('the pose sheet opens from the bar', async () => {
+  const ok = await click('pose-bar');
+  await sleep(450);
+  const shown = body().includes('Back to shooting') && body().includes('facing');
+  await clickText('Back to shooting', 400);
+  return ok && shown;
 });
 await step('zoom pills present', () => !!q('zoom-2'));
 await step('shutter captures → develop', async () => {
