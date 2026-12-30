@@ -12,7 +12,7 @@ const PERKS = [
   'Unlimited scans, every day',
   'All nine film looks',
   'Every frame, including Negative and Specs',
-  'Full-resolution exports',
+  'Full-resolution exports — 3200 px instead of 1600 px',
   'Support an app with no ads and no feed',
 ];
 

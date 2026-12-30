@@ -14,14 +14,17 @@ import { brand } from '../brand';
 export function SettingsScreen() {
   const nav = useNav();
   const insets = useSafeAreaInsets();
-  const { settings, updateSettings, pro, scansLeft, setPro, photos } = useApp();
+  const { settings, updateSettings, pro, scansLeft, setPro, photos, eraseEverything } = useApp();
   const [proSheet, setProSheet] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  /** first tap arms, second tap deletes — no modal, no accidental wipe */
+  const [armed, setArmed] = useState(false);
+  const [erasing, setErasing] = useState(false);
 
   return (
     <View style={styles.root}>
       <View style={[styles.header, { paddingTop: insets.top + 6 }]}>
-        <Pressable onPress={nav.back} hitSlop={12} style={styles.iconBtn}>
+        <Pressable testID="settings-back" onPress={nav.back} hitSlop={12} style={styles.iconBtn}>
           <BackIcon size={20} color={colors.text} />
         </Pressable>
         <Txt variant="caption">Settings</Txt>
@@ -81,6 +84,9 @@ export function SettingsScreen() {
                 style={styles.input}
               />
               <Txt variant="micro" color={colors.textFaint} style={{ marginTop: 8 }}>
+                The key is kept in the device keystore, not in the app's settings file.
+              </Txt>
+              <Txt variant="micro" color={colors.textFaint} style={{ marginTop: 4 }}>
                 See server/cloud-scan.js in the repo for a 90-line proxy.
               </Txt>
             </View>
@@ -127,7 +133,8 @@ export function SettingsScreen() {
             Privacy
           </Txt>
           <Txt variant="body" color={colors.textDim} style={{ marginTop: space.s }}>
-            No account, no sign-in, no ads, no location. Photos and edits live on this device.
+            No account, no sign-in, no ads, no location. Photos, edits and your cloud key live on this
+            device — the key in the platform keystore.
             {settings.scanEngine === 'cloud'
               ? ' With cloud scan on, one downscaled frame per scan is sent to the endpoint you configured.'
               : ' Scans never leave the phone while the on-device engine is selected.'}
@@ -135,6 +142,38 @@ export function SettingsScreen() {
           <Txt variant="micro" color={colors.textFaint} style={{ marginTop: space.m }}>
             {photos.length} frames stored · {brand.contact}
           </Txt>
+          <Pressable
+            testID="erase-all"
+            disabled={erasing}
+            onPress={async () => {
+              if (!armed) {
+                setArmed(true);
+                return;
+              }
+              setErasing(true);
+              await eraseEverything();
+              setErasing(false);
+              setArmed(false);
+              setToast('Everything on this device has been deleted');
+            }}
+            style={[styles.eraseRow, armed && styles.eraseRowArmed]}
+            hitSlop={8}
+          >
+            <Txt variant="caption" color={armed ? colors.black : colors.coral}>
+              {erasing
+                ? 'Deleting…'
+                : armed
+                  ? 'Tap again to delete all photos and settings'
+                  : 'Delete all my photos and settings'}
+            </Txt>
+          </Pressable>
+          {armed && !erasing ? (
+            <Pressable onPress={() => setArmed(false)} hitSlop={8} style={{ marginTop: 10 }}>
+              <Txt variant="micro" color={colors.textFaint}>
+                Keep my photos
+              </Txt>
+            </Pressable>
+          ) : null}
         </View>
 
         <View style={styles.card}>
@@ -147,11 +186,13 @@ export function SettingsScreen() {
           <Txt variant="caption" color={colors.textFaint} style={{ marginTop: 4 }}>
             Version 0.1.0 · {brand.year} · built for Android
           </Txt>
-          <Pressable onPress={() => setPro(false)} style={{ marginTop: space.m }} hitSlop={8}>
-            <Txt variant="micro" color={colors.textFaint}>
-              Reset Pro (dev)
-            </Txt>
-          </Pressable>
+          {__DEV__ ? (
+            <Pressable onPress={() => setPro(false)} style={{ marginTop: space.m }} hitSlop={8}>
+              <Txt variant="micro" color={colors.textFaint}>
+                Reset Pro (dev)
+              </Txt>
+            </Pressable>
+          ) : null}
         </View>
       </ScrollView>
 
@@ -201,6 +242,16 @@ const styles = StyleSheet.create({
     fontFamily: type.family.mono,
     fontSize: 12,
   },
+  eraseRow: {
+    marginTop: space.m,
+    alignSelf: 'flex-start',
+    borderWidth: 1,
+    borderColor: colors.coral,
+    borderRadius: radii.pill,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+  },
+  eraseRowArmed: { backgroundColor: colors.coral, borderColor: colors.coral },
   toggleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 10 },
   switch: { width: 46, height: 27, borderRadius: 14, backgroundColor: 'rgba(255,255,255,0.16)', padding: 3 },
   switchOn: { backgroundColor: colors.yellow },

@@ -17,6 +17,17 @@ import { clamp01 } from './types';
 
 const GRID_COLS = 40;
 const GRID_ROWS = 30;
+const CELLS = GRID_COLS * GRID_ROWS;
+
+// Scratch buffers, reused across calls. analyzeFrame is called on a timer from a
+// single screen, never re-entrantly, so there is no cross-talk; this keeps the
+// tracking loop from allocating ~24 KB every snapshot.
+const scratchLuma = new Float32Array(CELLS);
+const scratchSat = new Float32Array(CELLS);
+const scratchEdge = new Float32Array(CELLS);
+const scratchVisited = new Uint8Array(CELLS);
+/** 256-bucket histogram, so the p85 cut needs no sorted copy of the weights */
+const scratchHist = new Uint32Array(257);
 
 export function analyzeFrame(img: ImagePixels): SceneAnalysis {
   const cols = GRID_COLS;
@@ -25,8 +36,8 @@ export function analyzeFrame(img: ImagePixels): SceneAnalysis {
   const ch = img.height / rows;
 
   // 1. coarse luma + chroma per cell
-  const luma = new Float32Array(cols * rows);
-  const sat = new Float32Array(cols * rows);
+  const luma = scratchLuma;
+  const sat = scratchSat;
   for (let ry = 0; ry < rows; ry++) {
     for (let rx = 0; rx < cols; rx++) {
       const x0 = Math.floor(rx * cw);
@@ -57,12 +68,19 @@ export function analyzeFrame(img: ImagePixels): SceneAnalysis {
     }
   }
 
-  // 2. edge energy (sobel on the coarse luma grid)
-  const edge = new Float32Array(cols * rows);
+  // 2. edge energy (sobel on the coarse luma grid). Every cell is scored, with the
+  // sample coordinates clamped at the border: skipping the border ring left ~11% of
+  // the frame permanently "flat", so a subject standing at the edge of a landscape
+  // was penalised precisely because it sat at the edge.
+  const edge = scratchEdge;
   let edgeMax = 0;
-  for (let y = 1; y < rows - 1; y++) {
-    for (let x = 1; x < cols - 1; x++) {
-      const at = (dx: number, dy: number) => luma[(y + dy) * cols + (x + dx)];
+  for (let y = 0; y < rows; y++) {
+    for (let x = 0; x < cols; x++) {
+      const at = (dx: number, dy: number) => {
+        const sx = x + dx < 0 ? 0 : x + dx > cols - 1 ? cols - 1 : x + dx;
+        const sy = y + dy < 0 ? 0 : y + dy > rows - 1 ? rows - 1 : y + dy;
+        return luma[sy * cols + sx];
+      };
       const gx =
         -at(-1, -1) - 2 * at(-1, 0) - at(-1, 1) + at(1, -1) + 2 * at(1, 0) + at(1, 1);
       const gy =
@@ -100,10 +118,21 @@ export function analyzeFrame(img: ImagePixels): SceneAnalysis {
   const brightness = brightSum / cells.length;
 
   // 4. dominant connected blob above an adaptive threshold
-  const weights = cells.map((c) => c.weight).sort((a, b) => a - b);
-  const p85 = weights[Math.floor(weights.length * 0.85)];
+  scratchHist.fill(0);
+  for (let i = 0; i < cells.length; i++) scratchHist[Math.min(255, (cells[i].weight * 255) | 0)]++;
+  const cut = Math.floor(cells.length * 0.85);
+  let seen = 0;
+  let p85 = 0.5;
+  for (let b = 0; b < 256; b++) {
+    seen += scratchHist[b];
+    if (seen >= cut) {
+      p85 = (b + 0.5) / 255;
+      break;
+    }
+  }
   const threshold = Math.max(0.22, Math.min(0.62, p85));
-  const visited = new Uint8Array(cols * rows);
+  const visited = scratchVisited;
+  visited.fill(0);
   let best: { sum: number; x0: number; y0: number; x1: number; y1: number } | null = null;
 
   for (let y = 0; y < rows; y++) {

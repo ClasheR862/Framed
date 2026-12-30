@@ -49,6 +49,13 @@ export type TargetFrame = {
   source: 'on-device' | 'cloud';
   /** one-word rationale, shown in the scan sheet */
   idea: string;
+  /**
+   * The ratio this frame was composed for. A frame drawn for 4:5 is a different
+   * window on the world than a 3:4 one, so guidance refuses to steer into a frame
+   * whose ratio no longer matches the viewfinder (see computeGuidance).
+   * Optional because targets saved by older builds do not carry it.
+   */
+  aspect?: AspectId;
 };
 
 export type AimDirection = 'up' | 'down' | 'left' | 'right';
@@ -62,6 +69,12 @@ export type Guidance = {
   progress: number;
   /** normalised errors, useful for the debug HUD */
   error: { dx: number; dy: number; scale: number; roll: number };
+  /**
+   * Metres to the subject as it stands, and the distance the scanned frame wants.
+   * Estimates from apparent size and an assumed adult height — null when the box is
+   * too small to say anything honest.
+   */
+  range?: { now: number; want: number } | null;
 };
 
 export const ASPECTS: Record<AspectId, number> = {

@@ -5,6 +5,7 @@ import { proposeFrame } from './framing';
 import { analyzeFrame } from './analysis';
 import { SubjectTracker } from './tracker';
 import type { TargetFrame } from './types';
+import type { GuidanceInput } from './guidance';
 
 const target: TargetFrame = {
   frame: { x: 0.2, y: 0.15, w: 0.5, h: 0.6 },
@@ -22,7 +23,6 @@ const base = {
   zoom: 1,
   targetZoom: 1,
   targetAspect: '3:4' as const,
-  viewportAspect: 3 / 4,
 };
 
 test('aligned subject is ready', () => {
@@ -170,3 +170,61 @@ function syntheticScene() {
   }
   return { data, width, height };
 }
+
+/* --------------------------------------------------- ratio changes after a scan */
+
+test('a frame composed for another ratio is refused, not nudged into', () => {
+  const analysis = analyzeFrame(syntheticScene());
+  const proposal = proposeFrame(analysis, { aspect: '4:5', viewportAspect: 3 / 4 });
+  // the proposal remembers what it was composed for
+  assert.equal(proposal.aspect, '4:5');
+
+  const withRatio: GuidanceInput = { ...base, target: proposal, tracked: analysis.subject, targetAspect: '4:5' };
+  const sameRatio = computeGuidance(withRatio);
+  assert.notEqual(sameRatio.label, 'Frame was 4:5 — scan again');
+
+  const changed = computeGuidance({ ...withRatio, targetAspect: '9:16' });
+  assert.equal(changed.kind, 'searching');
+  assert.match(changed.label, /scan again/i);
+  assert.equal(changed.progress, 0);
+});
+
+test('a target saved before ratios were recorded still guides normally', () => {
+  const analysis = analyzeFrame(syntheticScene());
+  const legacy = proposeFrame(analysis, { aspect: '3:4', viewportAspect: 3 / 4 });
+  delete legacy.aspect;
+  const g = computeGuidance({ ...base, target: legacy, tracked: analysis.subject, targetAspect: '1:1' });
+  // nothing to compare against, so it guides rather than blocking
+  assert.notEqual(g.kind, 'searching');
+});
+
+/* -------------------------------------------------------- analysis at the border */
+
+test('a subject at the edge of the frame is still found', () => {
+  // a bright textured object low and left, dark quiet background everywhere else
+  const w = 200;
+  const h = 150;
+  const data = new Uint8ClampedArray(w * h * 4);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const i = (y * w + x) * 4;
+      const inBlob = x < 55 && y > 85;
+      const noise = ((x * 37 + y * 91) % 17) / 17;
+      const v = inBlob ? 195 + noise * 60 : 30 + noise * 12;
+      data[i] = v;
+      data[i + 1] = v;
+      data[i + 2] = inBlob ? v * 0.9 : v + 6;
+      data[i + 3] = 255;
+    }
+  }
+  const a = analyzeFrame({ data, width: w, height: h });
+
+  // the border ring used to be skipped by the sobel pass, so it was permanently flat
+  let borderEdge = 0;
+  for (let x = 0; x < a.cols; x++) borderEdge = Math.max(borderEdge, a.cells[(a.rows - 1) * a.cols + x].edge);
+  assert.ok(borderEdge > 0.1, `the bottom row never received edge energy (${borderEdge})`);
+
+  // and the subject is the thing standing in the corner, not the middle
+  assert.ok(a.subject.y > 0.45, `subject box ignored the corner: y=${a.subject.y}`);
+  assert.ok(a.subject.x < 0.35, `subject box drifted off the corner: x=${a.subject.x}`);
+});

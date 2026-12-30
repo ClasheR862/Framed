@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Image, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -22,6 +22,10 @@ export function LibraryScreen() {
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const { photos, deletePhoto, toggleFavorite } = useApp();
+  /** a frame waiting for its second tap; deleting a photo is not undoable, so ask */
+  const [armedId, setArmedId] = useState<string | null>(null);
+  const [savedOnly, setSavedOnly] = useState(false);
+  const shown = savedOnly ? photos.filter((p) => p.favorite) : photos;
 
   const gap = 6;
   const cols = 3;
@@ -47,9 +51,23 @@ export function LibraryScreen() {
           <Txt variant="title" style={{ fontSize: 24 }}>
             Contact sheet
           </Txt>
-          <Txt variant="micro" color={colors.textDim}>
-            {photos.length} {photos.length === 1 ? 'FRAME' : 'FRAMES'}
-          </Txt>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+            {photos.some((p) => p.favorite) ? (
+              <Pressable
+                testID="library-saved-filter"
+                onPress={() => setSavedOnly((v) => !v)}
+                hitSlop={8}
+                style={[styles.filterChip, savedOnly && styles.filterChipOn]}
+              >
+                <Txt variant="micro" color={savedOnly ? colors.black : colors.textDim}>
+                  SAVED
+                </Txt>
+              </Pressable>
+            ) : null}
+            <Txt variant="micro" color={colors.textDim}>
+              {shown.length} {shown.length === 1 ? 'FRAME' : 'FRAMES'}
+            </Txt>
+          </View>
         </View>
 
         {photos.length === 0 ? (
@@ -62,9 +80,16 @@ export function LibraryScreen() {
             </Txt>
             <Button label="Open the camera" onPress={() => nav.replace({ name: 'camera' })} style={{ marginTop: space.l }} />
           </View>
+        ) : shown.length === 0 ? (
+          <View style={styles.empty}>
+            <Txt variant="body" color={colors.textDim} style={{ textAlign: 'center' }}>
+              Nothing saved yet. Tap the heart under a frame to keep it here.
+            </Txt>
+            <Button label="Show all frames" onPress={() => setSavedOnly(false)} style={{ marginTop: space.l }} />
+          </View>
         ) : (
           <View style={[styles.grid, { gap }]}>
-            {photos.map((p, i) => {
+            {shown.map((p, i) => {
               const look = getLook(p.recipe.lookId);
               return (
                 <View key={p.id} style={{ width: cellW }}>
@@ -87,14 +112,22 @@ export function LibraryScreen() {
                         <HeartIcon size={12} color={p.favorite ? colors.yellow : colors.textFaint} filled={p.favorite} />
                       </Pressable>
                       <Pressable
+                        testID={`delete-${p.id}`}
                         onPress={() => {
+                          if (armedId !== p.id) {
+                            setArmedId(p.id);
+                            setTimeout(() => setArmedId((cur) => (cur === p.id ? null : cur)), 4000);
+                            return;
+                          }
+                          setArmedId(null);
                           forgetEntryPixels(p.id);
                           deletePhoto(p.id);
                           void deletePhotoBytes(p.id);
                         }}
                         hitSlop={8}
+                        style={armedId === p.id ? styles.deleteArmed : undefined}
                       >
-                        <TrashIcon size={12} color={colors.textFaint} />
+                        <TrashIcon size={12} color={armedId === p.id ? colors.coral : colors.textFaint} />
                       </Pressable>
                     </View>
                   </View>
@@ -127,6 +160,15 @@ const styles = StyleSheet.create({
   grid: { flexDirection: 'row', flexWrap: 'wrap' },
   cell: { backgroundColor: '#141416', borderRadius: 3, overflow: 'hidden' },
   thumb: { width: '100%', height: '100%' },
+  filterChip: {
+    borderWidth: 1,
+    borderColor: colors.textFaint,
+    borderRadius: 999,
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+  },
+  filterChipOn: { backgroundColor: colors.yellow, borderColor: colors.yellow },
+  deleteArmed: { backgroundColor: 'rgba(255,99,71,0.18)', borderRadius: 4, padding: 2 },
   frameNo: { position: 'absolute', left: 4, top: 3, backgroundColor: 'rgba(0,0,0,0.45)', paddingHorizontal: 3, borderRadius: 2 },
   cellMeta: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 3, marginBottom: 12 },
   empty: { alignItems: 'center', paddingTop: 70, paddingHorizontal: space.l },

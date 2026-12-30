@@ -132,4 +132,56 @@ export async function deletePhotoBytes(id: string): Promise<void> {
   }
 }
 
+/**
+ * Wipes everything this app has written: photo bytes, the JSON documents, and the
+ * cached thumbnails. Entitlement is deliberately kept — a purchase is not data you
+ * authored, and revoking it locally would only be restorable by paying again.
+ */
+export async function eraseAll(): Promise<void> {
+  if (isWeb) {
+    try {
+      const keys: string[] = [];
+      for (let i = 0; i < globalThis.localStorage.length; i++) {
+        const k = globalThis.localStorage.key(i);
+        if (k && k.startsWith(`${NS}:`)) keys.push(k);
+      }
+      keys.forEach((k) => globalThis.localStorage.removeItem(k));
+    } catch {
+      // private mode, storage disabled: nothing to clear
+    }
+    if (webBlobStore) {
+      await new Promise<void>((resolve) => {
+        try {
+          const req = globalThis.indexedDB.deleteDatabase(BLOB_DB);
+          req.onsuccess = () => resolve();
+          req.onerror = () => resolve();
+          req.onblocked = () => resolve();
+        } catch {
+          resolve();
+        }
+      });
+    }
+    return;
+  }
+
+  try {
+    const { Directory, Paths } = require('expo-file-system') as typeof import('expo-file-system');
+    // photos are written as cadre-<id>.jpg straight into the document directory
+    type Removable = { name?: string; delete: () => void };
+    const entries = new Directory(Paths.document).list() as unknown as Removable[];
+    for (const item of entries) {
+      const name = item.name ?? '';
+      if (name.startsWith(`${NS}-`) && name.endsWith('.jpg')) {
+        try {
+          item.delete();
+        } catch {
+          // already gone
+        }
+      }
+    }
+  } catch {
+    // nothing stored, or no filesystem available
+  }
+}
+
 export const newId = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;

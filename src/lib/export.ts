@@ -7,13 +7,20 @@ export type SaveOutcome = { ok: boolean; message: string; uri?: string };
 export async function saveToGallery(bytes: Uint8Array, name = `${brand.name.toLowerCase()}-frame.jpg`): Promise<SaveOutcome> {
   if (Platform.OS === 'web') {
     try {
-      let binary = '';
-      for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
-      const b64 = globalThis.btoa(binary);
+      // Hand the browser bytes and let it own the file. The old path base64-encoded
+      // the whole JPEG into a data: URL, which meant a multi-megabyte string built
+      // one character at a time and a URL longer than some browsers accept.
+      const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+      const blob = new Blob([buffer], { type: 'image/jpeg' });
+      const url = URL.createObjectURL(blob);
       const a = globalThis.document.createElement('a');
-      a.href = `data:image/jpeg;base64,${b64}`;
+      a.href = url;
       a.download = name;
+      globalThis.document.body.appendChild(a);
       a.click();
+      a.remove();
+      // give the download a moment to start before the URL is revoked
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
       return { ok: true, message: 'Saved to your downloads' };
     } catch {
       return { ok: false, message: 'Could not save the file' };
