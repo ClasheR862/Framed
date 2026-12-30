@@ -41,7 +41,7 @@
     "export:web": "expo export --platform web --output-dir dist",
     "serve:web": "npx --yes serve dist -l 8080 -s",
     "typecheck": "tsc --noEmit",
-    "test": "node --import tsx --test src/vision/vision.test.ts src/develop/engine.test.ts",
+    "test": "node --import tsx --test src/vision/vision.test.ts src/develop/engine.test.ts src/poses/poses.test.ts",
     "scan:server": "node server/cloud-scan.js"
   }
 }

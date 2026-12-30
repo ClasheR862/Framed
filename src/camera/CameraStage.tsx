@@ -43,6 +43,24 @@ export const CameraStage = forwardRef<CameraStageHandle, Props>(function CameraS
 
   useEffect(() => setUseDemo(demo), [demo]);
 
+  /**
+   * What is actually on screen is the demo if we were told to demo *or* the
+   * camera is not granted. Capture has to follow the same rule, otherwise
+   * coming back from the library leaves a shutter that silently does nothing
+   * while the demo image is showing.
+   */
+  const demoMode = useDemo || !permission?.granted;
+
+  // keep the latest callback without making the permission effect re-run
+  const fallbackRef = useRef(onDemoFallback);
+  fallbackRef.current = onDemoFallback;
+  const toldRef = useRef(false);
+  const reportDemo = useCallback((reason: string) => {
+    if (toldRef.current) return;
+    toldRef.current = true;
+    fallbackRef.current?.(reason);
+  }, []);
+
   // explicit permission state machine: no unhandled rejections if the platform can't answer
   useEffect(() => {
     let alive = true;
@@ -57,14 +75,18 @@ export const CameraStage = forwardRef<CameraStageHandle, Props>(function CameraS
         const asked = await Camera.requestCameraPermissionsAsync();
         if (!alive) return;
         setPermission({ granted: !!asked?.granted, canAsk: !!asked?.canAskAgain });
+        if (!asked?.granted) reportDemo('No camera here — using the demo scene');
       } catch {
-        if (alive) setPermission({ granted: false, canAsk: false });
+        if (alive) {
+          setPermission({ granted: false, canAsk: false });
+          reportDemo('Camera unavailable — using the demo scene');
+        }
       }
     })();
     return () => {
       alive = false;
     };
-  }, []);
+  }, [reportDemo]);
 
   // if the camera never comes up (browser iframe, emulator with no camera), fall back
   useEffect(() => {
@@ -77,7 +99,7 @@ export const CameraStage = forwardRef<CameraStageHandle, Props>(function CameraS
   }, [useDemo, onDemoFallback]);
 
   useEffect(() => {
-    if (!useDemo || demoImageUri) return;
+    if (!demoMode || demoImageUri) return;
     void (async () => {
       const px = await loadDemoPixels();
       demoPixelsRef.current = px;
@@ -91,10 +113,10 @@ export const CameraStage = forwardRef<CameraStageHandle, Props>(function CameraS
         setDemoImageUri(null);
       }
     })();
-  }, [useDemo, demoImageUri]);
+  }, [demoMode, demoImageUri]);
 
   const snapshot = useCallback(async (): Promise<ImagePixels | null> => {
-    if (useDemo) {
+    if (demoMode) {
       const src = demoPixelsRef.current ?? (await loadDemoPixels());
       demoPixelsRef.current = src;
       // analyse a small crop, not the full-res scene
@@ -107,10 +129,10 @@ export const CameraStage = forwardRef<CameraStageHandle, Props>(function CameraS
     } catch {
       return null;
     }
-  }, [useDemo, demoView, viewportAspect]);
+  }, [demoMode, demoView, viewportAspect]);
 
   const capture = useCallback(async (): Promise<CapturedBytes | null> => {
-    if (useDemo) {
+    if (demoMode) {
       const src = demoPixelsRef.current ?? (await loadDemoPixels());
       const px = cropDemo(src, demoView, viewportAspect);
       return { bytes: encodeJpeg(px, 0.94), width: px.width, height: px.height };
@@ -136,11 +158,11 @@ export const CameraStage = forwardRef<CameraStageHandle, Props>(function CameraS
     } catch {
       return null;
     }
-  }, [useDemo, demoView, viewportAspect]);
+  }, [demoMode, demoView, viewportAspect]);
 
-  useImperativeHandle(ref, () => ({ snapshot, capture, isDemo: () => useDemo }), [snapshot, capture, useDemo]);
+  useImperativeHandle(ref, () => ({ snapshot, capture, isDemo: () => demoMode }), [snapshot, capture, demoMode]);
 
-  if (useDemo || !permission?.granted) {
+  if (demoMode) {
     const zoomK = Math.max(1, Math.min(4, demoView.zoom));
     return (
       <View style={[styles.fill, style]}>

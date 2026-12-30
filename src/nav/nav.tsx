@@ -5,6 +5,7 @@ export type Route =
   | { name: 'camera' }
   | { name: 'develop'; photoId: string }
   | { name: 'library' }
+  | { name: 'poses' }
   | { name: 'settings' }
   | { name: 'pro'; from?: string };
 

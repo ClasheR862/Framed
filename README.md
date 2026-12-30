@@ -32,7 +32,7 @@ screenshots in `docs/reference/`). This README describes what has actually been 
 | Stack | Expo SDK 58 / React Native 0.88 / TypeScript, no UI kit |
 | Runs on | Android (primary), iOS, and the web (used for the preview + headless smoke test) |
 | Engine | 100% on-device by default; optional cloud VLM scan |
-| Tests | 20 unit tests over the vision + film engine, plus a 21-step headless UI walk |
+| Tests | 28 unit tests over the vision, film engine and pose library, plus a 29-step headless UI walk |
 | Accounts | none. No ads, no feed, no location, no analytics wired |
 
 ---
@@ -59,6 +59,26 @@ straight into the camera. No account, no forced paywall.
   rule-of-thirds grid; horizon level line; scan counter.
 - **Demo scene**: when there's no usable camera (browser, emulator without a camera) a real
   photograph takes over and *dragging aims it*, so the whole coach loop can be exercised.
+- **Pose library** (below): the pose you pick is drawn into the viewfinder as a translucent
+  skeleton you line your body up against, with one cue at a time underneath.
+
+**Pose library** — 334 overlays, searchable and saveable
+- 28 body archetypes (hands on hips, leaning on a wall, mid-stride, jump, sitting on a step,
+  lying on your side, hugging your knees…) × arm/leg variants × the side they face × the crop
+  that suits them. Every combination is a distinct skeleton, not a different label on the same
+  drawing, and the crops are real: a close-up magnifies the body around the head the way stepping
+  in would.
+- Search across names, moods (`editorial, street, playful, cinematic, gentle, athletic, candid`),
+  settings (`wall, street, studio, beach, cafe, night, garden, stairs, rooftop, window, field, pool`)
+  and aliases — "cafe", "night", "hands", "wall" all work. Mood chips carry live counts; the heart
+  saves a pose to a `Saved` filter.
+- Every pose carries 4 cues: the crop, two body instructions, and the camera height. In the
+  viewfinder they arrive one at a time in a two-line bar that never covers the shape, with a
+  `1/4 → 2/4` stepper you can also tap through in the sheet.
+- Nothing is a bitmap: cards, the detail preview and the camera overlay all draw the same fourteen
+  points through `react-native-svg`, so a pose costs no download and scales to any screen.
+  `node --import tsx tools/render-poses.mjs` writes a contact strip of twelve rigs
+  (`docs/reference/pose-rig-check.png`) if you want to eyeball the coordinates.
 
 **Develop**
 - Tabs `Looks · Adjust · Effects · Frames` with yellow dot badges on tabs that have been touched.
@@ -102,12 +122,13 @@ The film engine renders offline too — these are real outputs of `src/develop/e
 ```bash
 npm install
 
-npm test               # 20 unit tests: guidance maths, framing, analysis, film engine, quota
+npm test               # 28 unit tests: guidance maths, framing, analysis, film engine, quota, poses
 npm run typecheck      # tsc --noEmit, strict
 
 npm run web            # dev server in the browser (camera or demo scene)
 npm run export:web     # static build into dist/
 node smoke.mjs         # headless walk of the whole flow against dist/ (jsdom)
+node --import tsx tools/render-poses.mjs   # skeleton contact strip → docs/reference/
 ```
 
 ### On an Android phone or emulator
@@ -152,7 +173,7 @@ src/
   state/store.tsx          photos, recipes, settings, quota, Pro; persisted to app storage
   lib/                     storage, export, entitlements (billing boundary), quota
 server/cloud-scan.js       dependency-free Gemini/OpenAI proxy implementing the scan contract
-smoke.mjs                  headless jsdom walk: onboarding → scan → shoot → develop → library
+smoke.mjs                  headless jsdom walk: onboarding → scan → poses → shoot → develop → library
 ```
 
 Two deliberate choices:

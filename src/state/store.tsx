@@ -44,6 +44,9 @@ type AppContextValue = {
   hydrated: boolean;
   photos: PhotoEntry[];
   settings: Settings;
+  /** ids of saved poses, and the pose currently guiding the viewfinder */
+  favoritePoses: string[];
+  activePoseId: string | null;
   pro: boolean;
   quota: QuotaState;
   scansLeft: number;
@@ -55,6 +58,8 @@ type AppContextValue = {
   deletePhoto: (id: string) => void;
   toggleFavorite: (id: string) => void;
   updateSettings: (patch: Partial<Settings>) => void;
+  togglePoseFavorite: (id: string) => void;
+  setActivePose: (id: string | null) => void;
   takeScan: () => boolean;
   setPro: (v: boolean) => void;
 };
@@ -65,21 +70,27 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [hydrated, setHydrated] = useState(false);
   const [photos, setPhotos] = useState<PhotoEntry[]>([]);
   const [settings, setSettings] = useState<Settings>(defaultSettings);
+  const [favoritePoses, setFavoritePoses] = useState<string[]>([]);
+  const [activePoseId, setActivePoseId] = useState<string | null>(null);
   const [pro, setProState] = useState(false);
   const [quota, setQuota] = useState<QuotaState>({ day: '', used: 0 });
 
   useEffect(() => {
     (async () => {
-      const [savedPhotos, savedSettings, savedPro, savedQuota] = await Promise.all([
+      const [savedPhotos, savedSettings, savedPro, savedQuota, savedPoses, savedActivePose] = await Promise.all([
         readJson<PhotoEntry[]>('photos'),
         readJson<Settings>('settings'),
         readJson<boolean>('pro'),
         readJson<QuotaState>('quota'),
+        readJson<string[]>('favoritePoses'),
+        readJson<string | null>('activePose'),
       ]);
       if (savedPhotos) setPhotos(savedPhotos);
       if (savedSettings) setSettings({ ...defaultSettings, ...savedSettings });
       if (typeof savedPro === 'boolean') setProState(savedPro);
       if (savedQuota) setQuota(savedQuota);
+      if (savedPoses) setFavoritePoses(savedPoses);
+      if (savedActivePose !== null) setActivePoseId(savedActivePose);
       setHydrated(true);
     })();
   }, []);
@@ -93,11 +104,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       void writeJson('settings', settings);
       void writeJson('pro', pro);
       void writeJson('quota', quota);
+      void writeJson('favoritePoses', favoritePoses);
+      void writeJson('activePose', activePoseId);
     }, 250);
     return () => {
       if (persistTimer.current) clearTimeout(persistTimer.current);
     };
-  }, [photos, settings, pro, quota, hydrated]);
+  }, [photos, settings, pro, quota, favoritePoses, activePoseId, hydrated]);
 
   const addPhoto = useCallback<AppContextValue['addPhoto']>((input) => {
     const entry: PhotoEntry = {
@@ -142,11 +155,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const setPro = useCallback((v: boolean) => setProState(v), []);
 
+  const togglePoseFavorite = useCallback((id: string) => {
+    setFavoritePoses((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [id, ...prev]));
+  }, []);
+
+  const setActivePose = useCallback((id: string | null) => setActivePoseId(id), []);
+
   const value = useMemo<AppContextValue>(
     () => ({
       hydrated,
       photos,
       settings,
+      favoritePoses,
+      activePoseId,
       pro,
       quota,
       scansLeft,
@@ -155,10 +176,30 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       deletePhoto,
       toggleFavorite,
       updateSettings,
+      togglePoseFavorite,
+      setActivePose,
       takeScan,
       setPro,
     }),
-    [hydrated, photos, settings, pro, quota, scansLeft, addPhoto, updatePhoto, deletePhoto, toggleFavorite, updateSettings, takeScan, setPro],
+    [
+      hydrated,
+      photos,
+      settings,
+      favoritePoses,
+      activePoseId,
+      pro,
+      quota,
+      scansLeft,
+      addPhoto,
+      updatePhoto,
+      deletePhoto,
+      toggleFavorite,
+      updateSettings,
+      togglePoseFavorite,
+      setActivePose,
+      takeScan,
+      setPro,
+    ],
   );
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
