@@ -79,9 +79,9 @@ jobs:
     needs: preflight
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -108,7 +108,7 @@ jobs:
       # Always available: the finished site as one zip, so the preview can be opened
       # (or handed to any static host) even if Pages is never enabled.
       - name: Publish the built site as a downloadable artifact
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@v7
         with:
           name: cadre-web
           path: build
