@@ -205,6 +205,47 @@ await step('re-open the frame from the sheet', async () => {
   return body().includes('Develop') && body().includes('Negative') && body().includes('Warm highlights') === false;
 });
 
+await step('a developed frame writes a library thumbnail', async () => {
+  const raw = window.localStorage.getItem('cadre:photos');
+  if (!raw) return false;
+  const photos = JSON.parse(raw);
+  const withThumb = photos.filter((p) => typeof p.thumbUri === 'string' && p.thumbUri.startsWith('data:image/jpeg'));
+  return withThumb.length > 0;
+});
+await step('the scan you paid for survives leaving the camera', async () => {
+  // walk back out of Develop → contact sheet → camera first
+  await click('develop-back');
+  await sleep(500);
+  await click('library-back');
+  await sleep(800);
+  const onCamera = !!q('shutter') && !!q('scan-button');
+  if (!onCamera) return false;
+  // a pose set earlier hides the Re-scan row, so drop it first
+  if (q('pose-bar')) {
+    await click('pose-bar');
+    await sleep(400);
+    await click('pose-remove');
+    await sleep(400);
+  }
+  // scan without shooting, wander off, come back
+  await click('scan-button');
+  await sleep(1800);
+  const had = body().includes('Re-scan');
+  await click('menu-button');
+  await sleep(400);
+  await click('menu-poses');
+  await sleep(700);
+  const left = body().includes('Every pose');
+  await click('poses-back');
+  await sleep(900);
+  return had && left && body().includes('Re-scan');
+});
+
 console.log(report.join('\n'));
 console.log('\nBODY TAIL:', body().slice(-220));
 console.log('\nERRORS:', errors.length ? '\n' + errors.slice(0, 6).join('\n---\n') : 'none');
+
+// The camera screen keeps a self-scheduling analysis timer while it is mounted,
+// so jsdom would otherwise never let the process exit.
+const failed = report.filter((r) => r.startsWith('✗')).length;
+process.exit(failed || errors.length ? 1 : 0);

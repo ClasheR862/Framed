@@ -56,6 +56,15 @@ const ZOOM_PRESETS = [1, 2, 3, 5];
 
 type SheetKind = 'none' | 'ratio' | 'menu' | 'pose';
 
+/**
+ * The camera screen unmounts whenever you open Develop, the library or the pose
+ * library, which used to throw away the frame you had just scanned. Keeping the
+ * last target here means coming back costs nothing — important when scans are
+ * metered.
+ */
+let sessionTarget: TargetFrame | null = null;
+let sessionTracked: Rect | null = null;
+
 /** largest rect of `aspect` that fits in w×h, centred */
 function cropRect(w: number, h: number, aspect: number) {
   if (!w || !h) return { x: 0, y: 0, w: 0, h: 0 };
@@ -71,7 +80,7 @@ function cropRect(w: number, h: number, aspect: number) {
 export function CameraScreen() {
   const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
-  const { settings, updateSettings, takeScan, scansLeft, pro, addPhoto, activePoseId, setActivePose } = useApp();
+  const { settings, updateSettings, takeScan, refundScan, scansLeft, pro, addPhoto, activePoseId, setActivePose } = useApp();
   const nav = useNav();
   /** the camera screen stays mounted underneath Develop/Library — release the hardware */
   const active = nav.route.name === 'camera';
@@ -84,8 +93,8 @@ export function CameraScreen() {
   const [facing, setFacing] = useState<CameraType>('back');
   const [flash, setFlash] = useState<FlashMode>('off');
   const [zoomPreset, setZoomPreset] = useState(1);
-  const [target, setTarget] = useState<TargetFrame | null>(null);
-  const [tracked, setTracked] = useState<Rect | null>(null);
+  const [target, setTarget] = useState<TargetFrame | null>(() => sessionTarget);
+  const [tracked, setTracked] = useState<Rect | null>(() => sessionTracked);
   const [scanning, setScanning] = useState(false);
   const [busy, setBusy] = useState(false);
   const [sheet, setSheet] = useState<SheetKind>('none');
@@ -97,6 +106,17 @@ export function CameraScreen() {
   const [draft, setDraft] = useState<Rect | null>(null);
   const [lastReady, setLastReady] = useState(false);
   const [poseStep, setPoseStep] = useState(0);
+
+  // keep the session copy in step, and re-seed the tracker so the frame is live again
+  useEffect(() => {
+    sessionTarget = target;
+    sessionTracked = tracked;
+  }, [target, tracked]);
+
+  useEffect(() => {
+    if (sessionTarget) trackerRef.current.observe(sessionTarget.subject, sessionTarget.confidence, Date.now());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const activePose = useMemo(() => getPose(activePoseId), [activePoseId]);
   useEffect(() => {
@@ -299,31 +319,44 @@ export function CameraScreen() {
 
       setTarget(proposal);
       setTracked(trackerRef.current.get(Date.now()).box);
-      if (proposal.zoom > 1) setZoomPreset(proposal.zoom);
+      const nearest = ZOOM_PRESETS.reduce((best, z) => (Math.abs(z - proposal.zoom) < Math.abs(best - proposal.zoom) ? z : best), 1);
+      if (nearest > 1) setZoomPreset(nearest);
       bump(Haptics.ImpactFeedbackStyle.Soft ?? Haptics.ImpactFeedbackStyle.Light);
     } catch {
+      // nothing was produced, so the free scan goes back
+      refundScan();
       setToast('Could not read the scene — try again');
     } finally {
       setScanning(false);
     }
-  }, [scanning, takeScan, bump, settings.scanEngine, settings.cloudEndpoint, settings.cloudKey, aspect, aspectNum]);
+  }, [scanning, takeScan, refundScan, bump, settings.scanEngine, settings.cloudEndpoint, settings.cloudKey, aspect, aspectNum]);
 
   /* ------------------------------------------------- live tracking / coach */
 
   useEffect(() => {
     if (!target || !active) return;
     let stopped = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    /** self-scheduling so a slow snapshot can never queue a backlog of them */
     const tick = async () => {
+      if (stopped) return;
       const snap = await stageRef.current?.snapshot();
-      if (stopped || !snap) return;
+      // the await can outlive the screen: re-check before re-arming, or the loop
+      // keeps waking up forever after you leave the camera
+      if (stopped) return;
+      if (!snap) {
+        timer = setTimeout(tick, 600);
+        return;
+      }
       const analysis = analyzeFrame(snap);
       trackerRef.current.observe(analysis.subject, Math.max(0.15, analysis.confidence), Date.now());
       setTracked(trackerRef.current.get(Date.now()).box);
+      timer = setTimeout(tick, isDemo ? 400 : 900);
     };
-    const id = setInterval(tick, isDemo ? 400 : 900);
+    timer = setTimeout(tick, 120);
     return () => {
       stopped = true;
-      clearInterval(id);
+      if (timer) clearTimeout(timer);
     };
   }, [target, isDemo, active]);
 
@@ -393,6 +426,27 @@ export function CameraScreen() {
 
   const ready = guidance.kind === 'ready';
   const overlayFrame = target?.frame ?? (draft ?? null);
+
+  const staticGuides = useMemo(
+    () => (
+      <>
+        <Grid width={viewportW} height={viewportH} visible={settings.showGrid} />
+        <SubjectBrackets width={viewportW} height={viewportH} box={target ? tracked : null} />
+        <FrameGuide
+          width={viewportW}
+          height={viewportH}
+          frame={overlayFrame}
+          state={ready ? 'ready' : target ? 'guided' : drawing ? 'drawing' : 'idle'}
+          showHandles={!!target && !ready}
+        />
+        {activePose ? (
+          <PoseFigure pose={activePose} width={viewportW} height={viewportH} color={colors.yellow} ghost opacity={0.66} />
+        ) : null}
+      </>
+    ),
+    [viewportW, viewportH, settings.showGrid, target, tracked, overlayFrame, ready, drawing, activePose],
+  );
+
   const zoomPercent = Math.min(1, Math.max(0, (zoomPreset - 1) / 8));
 
   return (
@@ -423,23 +477,15 @@ export function CameraScreen() {
         <View style={{ position: 'absolute', left: crop.x + crop.w, right: 0, top: crop.y, height: crop.h, backgroundColor: 'rgba(0,0,0,0.62)' }} />
       </View>
 
-      {/* guides, mapped into the capture area */}
+      {/* guides, mapped into the capture area. Everything except the level line is
+          memoised on its own inputs: the accelerometer re-renders this screen 12.5
+          times a second, and rebuilding five SVGs per sample is what made cheap
+          phones stutter. */}
       <View
         pointerEvents="none"
         style={{ position: 'absolute', left: crop.x, top: crop.y, width: viewportW, height: viewportH }}
       >
-        <Grid width={viewportW} height={viewportH} visible={settings.showGrid} />
-        <SubjectBrackets width={viewportW} height={viewportH} box={target ? tracked : null} />
-        <FrameGuide
-          width={viewportW}
-          height={viewportH}
-          frame={overlayFrame}
-          state={ready ? 'ready' : target ? 'guided' : drawing ? 'drawing' : 'idle'}
-          showHandles={!!target && !ready}
-        />
-        {activePose ? (
-          <PoseFigure pose={activePose} width={viewportW} height={viewportH} color={colors.yellow} ghost opacity={0.66} />
-        ) : null}
+        {staticGuides}
         <LevelLine width={viewportW} height={viewportH} roll={roll} visible={settings.showLevel && !target} />
       </View>
       <View pointerEvents="none" style={StyleSheet.absoluteFill}>

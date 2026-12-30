@@ -24,3 +24,13 @@ export function consumeScan(state: QuotaState | null, limit: number, now = new D
   if (q.used >= limit) return { state: q, allowed: false };
   return { state: { day: q.day, used: q.used + 1 }, allowed: true };
 }
+
+/**
+ * Gives a scan back. A scan is only worth charging for if it produced a frame:
+ * a failed read (camera waking up, cloud timeout, blank scene) must not cost a
+ * free user one of their three.
+ */
+export function refundScan(state: QuotaState | null, now = new Date()): QuotaState {
+  const q = rollQuota(state, now);
+  return { day: q.day, used: Math.max(0, q.used - 1) };
+}
