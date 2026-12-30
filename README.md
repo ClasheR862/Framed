@@ -1,5 +1,25 @@
 # Cadre — camera coach & film lab for Android
 
+## Preview (no install)
+
+**→ https://clasher862.github.io/Framed/**
+
+That link is built and published by [`.github/workflows/pages.yml`](.github/workflows/pages.yml)
+on every push to `main`, so it always reflects the merged code. It runs the typecheck, the unit
+tests, `expo export` with the Pages sub-path (`PAGES_BASE_URL=/Framed/`, handled in
+`app.config.js`) and then deploys.
+
+Switch it on once: **Settings → Pages → Build and deployment → Source: GitHub Actions.**
+
+Two caveats worth knowing:
+
+- GitHub Pages for a **private** repository needs GitHub Pro; on a free plan either make the repo
+  public or use a host you already pay for. The published site is public either way.
+- The preview is the **web** build. The camera falls back to the built-in demo scene there (browsers
+  can't get a camera inside an iframe), so drag on the viewfinder to aim it. The real camera, RAW
+  saving, haptics and media-library export only exist in the Android build.
+
+
 An Android-first recreation of the **Framed** (shootframed.com) core loop, built from a
 screen-by-screen teardown of the iOS app: point the camera, tap **✦**, it finds the shot,
 walks you into it with one instruction at a time, then you develop the photo like film.
