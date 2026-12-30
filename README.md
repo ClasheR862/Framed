@@ -2,26 +2,22 @@
 
 ## Preview (no install)
 
-**→ https://clasher862.github.io/Framed/** — *not live yet; see below.*
+**→ https://clasher862.github.io/Framed/**
 
 [`.github/workflows/pages.yml`](.github/workflows/pages.yml) builds the web app on every push to
 `main` (typecheck → unit tests → `expo export` with the Pages sub-path via `app.config.js`) and
-publishes it. Two things are needed before that URL answers, and neither can be done from a
-workflow:
+publishes it. One switch makes the URL live; everything else is already in place:
 
-| Requirement | State | How to satisfy it |
-| --- | --- | --- |
-| A Pages site exists for the repo | **missing** (`GET /repos/…/pages` → 404) | Settings → Pages → Build and deployment → **Source: GitHub Actions** |
-| Repo may use Pages | **private repo** — Pages on private repos needs **GitHub Pro** | upgrade, or make the repo public (Settings → General → Danger Zone) |
+| Requirement | State |
+| --- | --- |
+| Repo may use Pages | ✔ public repo — free Pages |
+| A Pages site exists | **missing** — Settings → Pages → Build and deployment → **Source: GitHub Actions** |
 
-Until then the workflow does not fail: it still builds, still runs the tests, and uploads the whole
-finished site as a downloadable `cadre-web` zip on the run's summary page — open `index.html` from
-it, or hand the folder to any static host. Once Pages exists, the deploy job runs by itself.
-
-**Alternative host (no GitHub settings at all):** [`vercel.json`](vercel.json) is included —
-`vercel --prod`, or import the repo in Vercel with the defaults it declares
-(`npm ci` · `npx expo export --platform web --output-dir dist` · output `dist`), gives a working
-URL with the repo private.
+Until that switch is set, the workflow does not fail: the preflight job reports the requirement in
+the run summary, the build still runs, and the finished site is uploaded as a `cadre-web` zip on the
+run page — unzip it and open `index.html`, or hand the folder to any static host. `vercel.json` is
+also committed if you'd rather host somewhere that needs no GitHub settings at all
+(`npm ci` · `npx expo export --platform web --output-dir dist` · output `dist`).
 
 The preview is the **web** build: the camera falls back to the built-in demo scene there (browsers
 can't open a camera inside an iframe), so drag the viewfinder to aim it. The real camera, RAW
