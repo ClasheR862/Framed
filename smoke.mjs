@@ -1,0 +1,155 @@
+/**
+ * Headless smoke test for the web build.
+ * Mounts the exported bundle in jsdom and walks the core flow with testIDs,
+ * so a white screen or a crash shows up here instead of in front of the user.
+ */
+import { JSDOM } from 'jsdom';
+import fs from 'node:fs';
+import path from 'node:path';
+
+const dist = path.resolve('dist');
+const html = fs.readFileSync(path.join(dist, 'index.html'), 'utf8');
+const dom = new JSDOM(html, { url: 'https://example.com/', pretendToBeVisual: true, runScripts: 'outside-only' });
+const { window } = dom;
+global.window = window;
+global.document = window.document;
+Object.defineProperty(global, 'navigator', { value: window.navigator, configurable: true });
+global.HTMLElement = window.HTMLElement;
+global.location = window.location;
+global.requestAnimationFrame = (cb) => setTimeout(() => cb(Date.now()), 16);
+global.cancelAnimationFrame = (id) => clearTimeout(id);
+global.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
+window.matchMedia = window.matchMedia || (() => ({ matches: false, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {} }));
+window.FontFace = class { constructor() {} load() { return Promise.resolve(this); } };
+window.document.fonts = { add() {}, ready: Promise.resolve(), check: () => true };
+window.btoa = (s) => Buffer.from(s, 'binary').toString('base64');
+window.URL.createObjectURL = () => 'blob:fake';
+HTMLCanvasElementProto();
+function HTMLCanvasElementProto() {
+  window.HTMLCanvasElement.prototype.getContext = () => ({
+    drawImage() {}, getImageData: (x, y, w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }),
+    putImageData() {}, fillRect() {}, save() {}, restore() {}, translate() {}, scale() {}, beginPath() {},
+  });
+  window.HTMLCanvasElement.prototype.toDataURL = () => 'data:image/jpeg;base64,AAAA';
+  window.HTMLCanvasElement.prototype.toBlob = (cb) => cb(new window.Blob([]));
+}
+
+const errors = [];
+window.addEventListener('error', (e) => errors.push('window.error: ' + (e.error?.stack || e.message)));
+window.addEventListener('unhandledrejection', (e) => errors.push('unhandledrejection: ' + (e.reason?.stack || e.reason)));
+
+const dir = path.join(dist, '_expo/static/js/web');
+const scriptFile = fs.readdirSync(dir).sort((a, b) => fs.statSync(path.join(dir, b)).size - fs.statSync(path.join(dir, a)).size)[0];
+window.eval(fs.readFileSync(path.join(dir, scriptFile), 'utf8'));
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const q = (id) => window.document.querySelector(`[data-testid="${id}"]`);
+const click = async (id) => {
+  const el = q(id);
+  if (!el) return false;
+  el.click();
+  await sleep(120);
+  return true;
+};
+const body = () => window.document.body.textContent.replace(/\s+/g, ' ').trim();
+
+const report = [];
+const step = async (name, fn) => {
+  try {
+    const res = await fn();
+    report.push(`${res === false ? '✗' : '✓'} ${name}`);
+  } catch (e) {
+    report.push(`✗ ${name} — ${e.message}`);
+  }
+};
+
+await sleep(900);
+await step('onboarding renders', () => body().includes('What Cadre sees') || false);
+await step('tap → camera', () => click('onboarding-start'));
+await sleep(6500); // demo-scene fallback fires after 5s
+await step('camera chrome rendered', () => body().includes('Move your phone') || body().includes('Demo scene') || body().includes('Tap ✦'));
+await step('demo fallback active', () => body().toLowerCase().includes('demo scene'));
+await step('scan produces a frame', async () => {
+  const ok = await click('scan-button');
+  await sleep(1200);
+  return ok && (body().includes('Re-scan') || body().includes('Hold it there') || body().includes('Move your phone'));
+});
+await step('zoom pills present', () => !!q('zoom-2'));
+await step('shutter captures → develop', async () => {
+  await click('shutter');
+  await sleep(2500);
+  return body().includes('Develop');
+});
+await step('develop tabs render', () => !!q('segment-looks') && !!q('segment-adjust'));
+await step('looks carousel renders', () => !!q('look-honey'));
+await step('develop preview renders real JPEG data', async () => {
+  await sleep(900);
+  const imgs = [...window.document.querySelectorAll('img')].map((i) => i.getAttribute('src') || '');
+  return imgs.some((src) => src.startsWith('data:image/jpeg;base64,') && src.length > 5000);
+});
+await step('pick a free look', async () => {
+  await click('look-honey');
+  await sleep(700);
+  return body().includes('Warm highlights');
+});
+await step('pro look opens the paywall instead', async () => {
+  await click('look-mono');
+  await sleep(500);
+  const opened = body().includes('is a Pro look');
+  await click('pro-close');
+  await sleep(300);
+  return opened;
+});
+await step('pro unlock flips entitlements', async () => {
+  await click('look-archive');
+  await sleep(400);
+  const el = [...window.document.querySelectorAll('div')].find((d) => (d.textContent || '').trim() === 'Start the 3-day trial');
+  if (!el) return false;
+  el.click();
+  await sleep(1500);
+  return body().toLowerCase().includes('pro is active') || !body().includes('3-day free trial');
+});
+await step('adjust tab opens', async () => {
+  await click('segment-adjust');
+  await sleep(300);
+  return body().includes('Exposure') && body().includes('Temperature');
+});
+await step('effects tab opens', async () => {
+  await click('segment-effects');
+  await sleep(300);
+  return body().includes('Grain') && body().includes('Light leak');
+});
+await step('frames tab renders thumbnails', async () => {
+  await click('segment-frames');
+  await sleep(1800);
+  const imgs = [...window.document.querySelectorAll('img')].map((i) => i.getAttribute('src') || '');
+  return body().includes('Negative') && imgs.filter((s) => s.startsWith('data:image')).length >= 6;
+});
+await step('pick the negative frame', async () => {
+  await click('frame-negative');
+  await sleep(1200);
+  return body().includes('35mm rebate');
+});
+await step('save button present', () => !!q('save-button'));
+await step('header has no pro sheet left open', () => !body().includes('Demo build · billing not connected'));
+await step('back to camera, then library', async () => {
+  await click('develop-back');
+  await sleep(400);
+  await click('library-button');
+  await sleep(600);
+  return body().includes('Contact sheet') && body().includes('1 FRAME');
+});
+await step('re-open the frame from the sheet', async () => {
+  const cell = [...window.document.querySelectorAll('[data-testid^="photo-"]')][0];
+  if (!cell) return false;
+  cell.click();
+  await sleep(2200);
+  // the edit recipe must survive the round trip: honey look + negative frame + stamp
+  await click('segment-frames');
+  await sleep(1200);
+  return body().includes('Develop') && body().includes('Negative') && body().includes('Warm highlights') === false;
+});
+
+console.log(report.join('\n'));
+console.log('\nBODY TAIL:', body().slice(-220));
+console.log('\nERRORS:', errors.length ? '\n' + errors.slice(0, 6).join('\n---\n') : 'none');

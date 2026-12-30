@@ -1,0 +1,57 @@
+{
+  "expo": {
+    "name": "Cadre",
+    "slug": "cadre",
+    "scheme": "cadre",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "dark",
+    "backgroundColor": "#0A0A0A",
+    "newArchEnabled": true,
+    "icon": "./assets/icon.png",
+    "splash": {
+      "image": "./assets/icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#0A0A0A"
+    },
+    "assetBundlePatterns": ["assets/**"],
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "app.cadre.camera"
+    },
+    "android": {
+      "package": "app.cadre.camera",
+      "edgeToEdgeEnabled": true,
+      "permissions": ["android.permission.CAMERA", "android.permission.READ_MEDIA_IMAGES"],
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/icon.png",
+        "backgroundColor": "#0A0A0A"
+      }
+    },
+    "web": {
+      "bundler": "metro",
+      "favicon": "./assets/icon.png",
+      "name": "Cadre",
+      "shortName": "Cadre",
+      "themeColor": "#0A0A0A",
+      "backgroundColor": "#0A0A0A"
+    },
+    "plugins": [
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Cadre uses the camera to show you the shot and coach your framing.",
+          "recordAudioAndroid": false
+        }
+      ],
+      [
+        "expo-media-library",
+        {
+          "photosPermission": "Cadre saves your finished frames to your gallery.",
+          "savePhotosPermission": "Cadre saves your finished frames to your gallery.",
+          "isAccessMediaLocationEnabled": false
+        }
+      ]
+    ]
+  }
+}
