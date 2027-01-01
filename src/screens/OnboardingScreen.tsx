@@ -5,7 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, radii, space } from '../theme/tokens';
 import { Txt } from '../components/Txt';
 import { Button } from '../components/Controls';
-import { ScanIcon, SparkIcon, LooksIcon, FrameIcon } from '../components/Icons';
+import { SparkIcon, LooksIcon, FrameIcon } from '../components/Icons';
 import { useApp } from '../state/store';
 import { useNav } from '../nav/nav';
 import { brand } from '../brand';
@@ -43,7 +43,7 @@ export function OnboardingScreen() {
           <View style={styles.demoGrid} />
           <View style={styles.demoTarget} />
           <View style={styles.demoHint}>
-            <ScanIcon size={13} color={colors.black} />
+            <SparkIcon size={13} color={colors.black} />
             <Txt variant="micro" color={colors.black} style={{ marginLeft: 6 }}>
               Move your phone up
             </Txt>
@@ -59,7 +59,7 @@ export function OnboardingScreen() {
       </View>
 
       <View style={{ paddingHorizontal: space.xl }}>
-        <Row icon={<ScanIcon size={17} color={colors.yellow} />} title="It finds the frame" body="One tap reads the light, the subject and the composition — then walks you into the shot." />
+        <Row icon={<SparkIcon size={17} color={colors.yellow} />} title="Tap ✦ to find the frame" body="One tap reads the light, the subject and the composition — then walks you into the shot." />
         <Row icon={<LooksIcon size={17} color={colors.yellow} />} title="Develop it like film" body="Looks, grain, halation, light leaks. All chosen after the shot, on the photo you took." />
         <Row icon={<FrameIcon size={17} color={colors.yellow} />} title="Finish it" body="White, paper, black, negative or a print of your settings — plus an amber date stamp." />
       </View>

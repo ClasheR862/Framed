@@ -5,6 +5,7 @@ import { Txt } from './Txt';
 import { colors, radii, space } from '../theme/tokens';
 import { brand } from '../brand';
 import { purchasePro, restorePurchases } from '../lib/entitlements';
+import { BUILD } from '../config';
 import { useApp } from '../state/store';
 import { CheckIcon, SparkIcon, CloseIcon } from './Icons';
 
@@ -70,6 +71,14 @@ export function ProSheet({
         </View>
       ))}
 
+      {BUILD.proFree ? (
+        <View style={styles.freeNote} testID="pro-free-note">
+          <Txt variant="caption" color={colors.black}>
+            {BUILD.proFreeNote}
+          </Txt>
+        </View>
+      ) : null}
+
       <View style={styles.plans}>
         <View style={[styles.plan, styles.planActive]}>
           <Txt variant="label" color={colors.yellow}>
@@ -95,14 +104,18 @@ export function ProSheet({
         </View>
       </View>
 
-      <Button label="Start the 3-day trial" onPress={unlock} style={{ marginTop: space.l }} />
+      {BUILD.proFree ? (
+        <Button label="Got it" onPress={onClose} style={{ marginTop: space.l }} />
+      ) : (
+        <Button label="Start the 3-day trial" onPress={unlock} style={{ marginTop: space.l }} />
+      )}
       <Pressable onPress={restore} style={{ alignItems: 'center', paddingVertical: space.m }}>
         <Txt variant="caption" color={colors.textFaint}>
           Restore purchases
         </Txt>
       </Pressable>
       <Txt variant="micro" color={colors.textFaint} style={{ textAlign: 'center' }}>
-        Demo build · billing not connected
+        {BUILD.proFree ? 'Test build · everything unlocked' : 'Demo build · billing not connected'}
       </Txt>
       <Toast message={toast} />
     </Sheet>
@@ -120,6 +133,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: 10,
+  },
+  freeNote: {
+    backgroundColor: colors.yellow,
+    borderRadius: radii.s,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    marginBottom: space.m,
   },
   plans: { flexDirection: 'row', gap: 10, marginTop: space.m },
   plan: {

@@ -10,6 +10,7 @@ import { BackIcon, CheckIcon, SparkIcon } from '../components/Icons';
 import { useApp } from '../state/store';
 import { useNav } from '../nav/nav';
 import { brand } from '../brand';
+import { BUILD } from '../config';
 
 export function SettingsScreen() {
   const nav = useNav();
@@ -107,12 +108,19 @@ export function SettingsScreen() {
             {brand.name} Pro
           </Txt>
           {pro ? (
-            <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: space.m }}>
-              <View style={styles.tick}>
-                <CheckIcon size={11} color={colors.black} strokeWidth={3} />
+            <>
+              <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: space.m }}>
+                <View style={styles.tick}>
+                  <CheckIcon size={11} color={colors.black} strokeWidth={3} />
+                </View>
+                <Txt variant="body">Pro is active on this device</Txt>
               </View>
-              <Txt variant="body">Pro is active on this device</Txt>
-            </View>
+              {BUILD.proFree ? (
+                <Txt variant="micro" color={colors.textFaint} style={{ marginTop: 6 }}>
+                  {BUILD.proFreeNote} Unlimited scans, every look, every frame, 3200 px exports.
+                </Txt>
+              ) : null}
+            </>
           ) : (
             <>
               <Txt variant="caption" color={colors.textFaint} style={{ marginTop: 4 }}>
