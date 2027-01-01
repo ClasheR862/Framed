@@ -7,6 +7,7 @@ import { clearAllSecrets, readSecret, writeSecret } from '../lib/secrets';
 import { consumeScan, refundScan as refundQuota, rollQuota, type QuotaState } from '../lib/quota';
 import { forgetEntryPixels } from '../lib/photoSource';
 import { brand } from '../brand';
+import { BUILD } from '../config';
 
 export type PhotoEntry = {
   id: string;
@@ -207,24 +208,27 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setSettings((prev) => ({ ...prev, ...patch }));
   }, []);
 
+  /** Pro for the purposes of every gate: the stored entitlement, or the test build */
+  const proActive = pro || BUILD.proFree;
+
   const scansLeft = useMemo(() => {
-    if (pro) return 999;
+    if (proActive) return 999;
     return Math.max(0, brand.freeScansPerDay - rollQuota(quota).used);
-  }, [pro, quota]);
+  }, [proActive, quota]);
 
   const takeScan = useCallback(() => {
-    if (pro) return true;
+    if (proActive) return true;
     const { state, allowed } = consumeScan(quota, brand.freeScansPerDay);
     setQuota(state);
     return allowed;
-  }, [pro, quota]);
+  }, [proActive, quota]);
 
   const setPro = useCallback((v: boolean) => setProState(v), []);
 
   const refundScan = useCallback(() => {
-    if (pro) return;
+    if (proActive) return;
     setQuota((q) => refundQuota(q));
-  }, [pro]);
+  }, [proActive]);
 
   const togglePoseFavorite = useCallback((id: string) => {
     setFavoritePoses((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [id, ...prev]));
@@ -239,9 +243,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       settings,
       favoritePoses,
       activePoseId,
-      pro,
+      pro: proActive,
       quota,
       scansLeft,
+      proActive,
       addPhoto,
       updatePhoto,
       deletePhoto,

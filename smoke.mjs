@@ -164,22 +164,18 @@ await step('pick a free look', async () => {
   await sleep(700);
   return body().includes('Warm highlights');
 });
-await step('pro look opens the paywall instead', async () => {
+await step('a Pro look applies instead of asking for money', async () => {
+  // this is the test build: BUILD.proFree unlocks everything, and no paywall appears
   await click('look-mono');
-  await sleep(500);
-  const opened = body().includes('is a Pro look');
-  await click('pro-close');
-  await sleep(300);
-  return opened;
+  await sleep(600);
+  const paywalled = body().includes('is a Pro look');
+  const applied = body().toLowerCase().includes('mono') || body().includes('Black and white');
+  return applied && !paywalled;
 });
-await step('pro unlock flips entitlements', async () => {
+await step('every look stays reachable', async () => {
   await click('look-archive');
-  await sleep(400);
-  const el = [...window.document.querySelectorAll('div')].find((d) => (d.textContent || '').trim() === 'Start the 3-day trial');
-  if (!el) return false;
-  el.click();
-  await sleep(1500);
-  return body().toLowerCase().includes('pro is active') || !body().includes('3-day free trial');
+  await sleep(500);
+  return !body().includes('Start the 3-day trial') || body().toLowerCase().includes('unlocked in this test build');
 });
 await step('adjust tab opens', async () => {
   await click('segment-adjust');
@@ -314,6 +310,46 @@ await step('a frame asks twice before it deletes', async () => {
   await sleep(700);
   const gone = count();
   return stillThere === before && gone === before - 1;
+});
+
+await step('the scan button wears the ✦ the copy talks about', async () => {
+  // the delete-all test left us on the contact sheet
+  await click('library-back');
+  await sleep(800);
+  // the copy has always said "tap ✦"; the button used to draw a crosshair
+  const btn = q('scan-button');
+  if (!btn) return false;
+  const label = !!btn.parentElement && /SCAN/.test(btn.parentElement.textContent ?? '');
+  const svg = btn.querySelector('svg');
+  const paths = svg ? svg.innerHTML : '';
+  // a sparkle is a star path; the old icon was a circle plus a cross
+  return label && /path/i.test(paths) && !/circle/i.test(paths);
+});
+
+await step('zooming changes what the viewfinder shows', async () => {
+  const before = q('readout')?.textContent ?? '';
+  await click('zoom-3');
+  await sleep(600);
+  const after = q('readout')?.textContent ?? '';
+  return /^1x/.test(before.trim()) && /^3x/.test(after.trim());
+});
+
+await step('pro is unlocked for testing, and says so', async () => {
+  // Pro-only frames must be usable without a paywall in this build
+  await click('zoom-1');
+  await sleep(300);
+  await click('shutter');
+  await sleep(1800);
+  if (!body().includes('Develop')) return false;
+  await clickText('Frames', 600);
+  await sleep(700);
+  const neg = q('frame-negative');
+  if (!neg) return false;
+  neg.click();
+  await sleep(700);
+  const applied = body().includes('35mm rebate') || body().includes('Negative');
+  const paywalled = body().includes('is a Pro frame');
+  return applied && !paywalled;
 });
 
 console.log(report.join('\n'));

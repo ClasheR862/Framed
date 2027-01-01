@@ -22,7 +22,6 @@ import { PoseFigure } from '../poses/PoseFigure';
 import { POSE_COUNT, getPose } from '../poses/library';
 import { FRAMING_LABEL } from '../poses/types';
 import {
-  ScanIcon,
   FlashIcon,
   FlashOffIcon,
   FlipIcon,
@@ -54,7 +53,7 @@ import { useNav } from '../nav/nav';
 import { brand } from '../brand';
 
 const ASPECT_OPTIONS: AspectId[] = ['3:4', '4:5', '1:1', '9:16'];
-const ZOOM_PRESETS = [1, 2, 3, 5];
+import { ZOOM_PRESETS, nearestPreset } from '../camera/zoom';
 
 type SheetKind = 'none' | 'ratio' | 'menu' | 'pose';
 
@@ -110,6 +109,13 @@ export function CameraScreen() {
   /** why there is no camera, so the viewfinder can say something actionable */
   const [cameraBlock, setCameraBlock] = useState<CameraVerdict | null>(null);
   const [demoView, setDemoView] = useState({ panX: 0, panY: 0, zoom: 1 });
+  /** tap-to-focus feedback: where the user asked, in viewfinder space */
+  const [focusPoint, setFocusPoint] = useState<{ x: number; y: number } | null>(null);
+  const focusClear = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    setDemoView((v) => (v.zoom === zoomPreset ? v : { ...v, zoom: zoomPreset }));
+  }, [zoomPreset]);
   const [drawing, setDrawing] = useState(false);
   const [draft, setDraft] = useState<Rect | null>(null);
   const [lastReady, setLastReady] = useState(false);
@@ -141,12 +147,21 @@ export function CameraScreen() {
 
   /* ------------------------------------------------------------ gestures */
 
-  const gesture = useRef<{ mode: 'draw' | 'move' | 'resize' | 'pan'; startX: number; startY: number; base: Rect | null; corner: number }>({
+  const gesture = useRef<{
+    mode: 'draw' | 'move' | 'resize' | 'pan';
+    startX: number;
+    startY: number;
+    base: Rect | null;
+    corner: number;
+    /** did the finger travel? distinguishes a tap (focus) from a drag (frame) */
+    moved: boolean;
+  }>({
     mode: 'draw',
     startX: 0,
     startY: 0,
     base: null,
     corner: 0,
+    moved: false,
   }).current;
 
   const toNorm = (pageX: number, pageY: number) => ({
@@ -161,6 +176,7 @@ export function CameraScreen() {
         onMoveShouldSetPanResponder: () => true,
         onPanResponderGrant: (e) => {
           const { pageX, pageY } = e.nativeEvent;
+          gesture.moved = false;
           if (isDemo) {
             gesture.mode = 'pan';
             gesture.startX = pageX;
@@ -202,6 +218,7 @@ export function CameraScreen() {
         },
         onPanResponderMove: (e) => {
           const { pageX, pageY } = e.nativeEvent;
+          gesture.moved = true;
           if (gesture.mode === 'pan') {
             const dx = (pageX - gesture.startX) / Math.max(120, viewportW);
             const dy = (pageY - gesture.startY) / Math.max(120, viewportH);
@@ -247,7 +264,17 @@ export function CameraScreen() {
             setTarget((t) => (t ? { ...t, frame: { x, y, w, h } } : t));
           }
         },
-        onPanResponderRelease: () => {
+        onPanResponderRelease: (e) => {
+          // a tap (no travel) asks the camera to focus where you touched
+          if (!gesture.moved) {
+            const p = toNorm(e.nativeEvent.pageX, e.nativeEvent.pageY);
+            setFocusPoint(p);
+            stageRef.current?.focus();
+            if (focusClear.current) clearTimeout(focusClear.current);
+            focusClear.current = setTimeout(() => setFocusPoint(null), 1400);
+            bump(Haptics.ImpactFeedbackStyle.Light);
+            return;
+          }
           if (gesture.mode === 'draw') {
             setDraft((d) => {
               if (d && d.w > 0.12 && d.h > 0.12) {
@@ -329,7 +356,7 @@ export function CameraScreen() {
 
       setTarget(proposal);
       setTracked(trackerRef.current.get(Date.now()).box);
-      const nearest = ZOOM_PRESETS.reduce((best, z) => (Math.abs(z - proposal.zoom) < Math.abs(best - proposal.zoom) ? z : best), 1);
+      const nearest = nearestPreset(proposal.zoom);
       if (nearest > 1) setZoomPreset(nearest);
       bump(Haptics.ImpactFeedbackStyle.Soft ?? Haptics.ImpactFeedbackStyle.Light);
     } catch {
@@ -537,14 +564,43 @@ export function CameraScreen() {
         </Txt>
 
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-          <Pressable testID="scan-button" onPress={runScan} style={[styles.scanBtn, scanning && { opacity: 0.6 }]} hitSlop={8}>
-            {scanning ? <ActivityIndicator size="small" color={colors.black} /> : <ScanIcon size={20} color={colors.black} />}
-          </Pressable>
+          <View style={{ alignItems: 'center' }}>
+            <Pressable
+              testID="scan-button"
+              onPress={runScan}
+              style={[styles.scanBtn, scanning && { opacity: 0.6 }]}
+              hitSlop={10}
+            >
+              {scanning ? (
+                <ActivityIndicator size="small" color={colors.black} />
+              ) : (
+                <SparkIcon size={24} color={colors.black} />
+              )}
+            </Pressable>
+            <Txt variant="micro" color={colors.yellow} style={{ fontSize: 8, letterSpacing: 0.8, marginTop: 3 }}>
+              SCAN
+            </Txt>
+          </View>
           <Pressable testID="menu-button" onPress={() => setSheet('menu')} style={styles.menuBtn} hitSlop={8}>
             <DotsIcon size={18} color={colors.white} />
           </Pressable>
         </View>
       </View>
+
+      {/* tap-to-focus reticle */}
+      {focusPoint && !isDemo ? (
+        <View
+          testID="focus-reticle"
+          pointerEvents="none"
+          style={[
+            styles.focusReticle,
+            {
+              left: focusPoint.x * viewportW - 34,
+              top: focusPoint.y * viewportH - 34,
+            },
+          ]}
+        />
+      ) : null}
 
       {/* why there is no camera, and what to do about it */}
       {isDemo && (
@@ -1001,9 +1057,9 @@ const styles = StyleSheet.create({
   ratioGlyph: { width: 13, height: 17, borderWidth: 1.4, borderColor: colors.white, borderRadius: 2 },
   formatBadge: { fontSize: 8, marginLeft: 2 },
   scanBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 50,
+    height: 50,
+    borderRadius: 25,
     backgroundColor: colors.yellow,
     alignItems: 'center',
     justifyContent: 'center',
@@ -1015,6 +1071,14 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(0,0,0,0.45)',
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  focusReticle: {
+    position: 'absolute',
+    width: 68,
+    height: 68,
+    borderWidth: 1.5,
+    borderColor: colors.yellow,
+    borderRadius: 6,
   },
   blockedBanner: {
     position: 'absolute',
