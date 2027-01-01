@@ -42,6 +42,7 @@ import { useLevel } from '../camera/useLevel';
 import { analyzeFrame } from '../vision/analysis';
 import { proposeFrame } from '../vision/framing';
 import { computeGuidance, formatZoom } from '../vision/guidance';
+import type { CameraVerdict } from '../camera/permissions';
 import { formatDistance } from '../vision/optics';
 import { SubjectTracker } from '../vision/tracker';
 import { cloudScan, CloudScanError } from '../vision/cloud';
@@ -106,6 +107,8 @@ export function CameraScreen() {
   const [proSheet, setProSheet] = useState<{ open: boolean; reason?: string }>({ open: false });
   const [toast, setToast] = useState<string | null>(null);
   const [isDemo, setIsDemo] = useState(false);
+  /** why there is no camera, so the viewfinder can say something actionable */
+  const [cameraBlock, setCameraBlock] = useState<CameraVerdict | null>(null);
   const [demoView, setDemoView] = useState({ panX: 0, panY: 0, zoom: 1 });
   const [drawing, setDrawing] = useState(false);
   const [draft, setDraft] = useState<Rect | null>(null);
@@ -460,18 +463,24 @@ export function CameraScreen() {
       {active ? (
         <CameraStage
           ref={stageRef}
-        facing={facing}
-        flash={flash}
-        torch={torch}
-        zoom={zoomPercent}
-        demo={isDemo}
-        demoView={demoView}
-        viewportAspect={aspectNum}
-        onDemoFallback={(reason) => {
-          setIsDemo(true);
-          setToast(reason);
-        }}
-          onReady={() => setIsDemo(false)}
+          facing={facing}
+          flash={flash}
+          torch={torch}
+          zoom={zoomPercent}
+          demo={isDemo}
+          demoView={demoView}
+          viewportAspect={aspectNum}
+          onCameraBlocked={setCameraBlock}
+          onDemoFallback={(reason) => {
+            setIsDemo(true);
+            setToast(reason);
+          }}
+          onReady={() => {
+            // only a real camera clears the block; a demo image firing ready would
+            // hide the very banner that explains it
+            setCameraBlock((v) => (v && v.block !== 'ok' ? v : v));
+            setIsDemo(false);
+          }}
         />
       ) : null}
 
@@ -537,12 +546,44 @@ export function CameraScreen() {
         </View>
       </View>
 
-      {/* demo hint */}
+      {/* why there is no camera, and what to do about it */}
       {isDemo && (
-        <View style={[styles.demoChip, { top: insets.top + 62 }]} pointerEvents="none">
-          <Txt variant="micro" color={colors.black}>
-            Demo scene · drag to aim
+        <View testID="camera-blocked-banner" style={[styles.blockedBanner, { top: insets.top + 62 }]}>
+          <Txt variant="micro" color={colors.black} style={{ fontWeight: '600' }}>
+            {cameraBlock ? cameraBlock.headline : 'Demo scene'}
           </Txt>
+          <Txt variant="micro" color="rgba(0,0,0,0.7)" style={{ marginTop: 2 }}>
+            {cameraBlock ? cameraBlock.detail : 'Drag to aim · everything else works'}
+          </Txt>
+          <View style={{ flexDirection: 'row', gap: 10, marginTop: 8 }}>
+            <Pressable
+              testID="camera-retry"
+              onPress={() => {
+                setCameraBlock(null);
+                setIsDemo(false);
+                void stageRef.current?.retry();
+              }}
+              style={styles.blockedBtn}
+            >
+              <Txt variant="micro" color={colors.black}>
+                Try camera
+              </Txt>
+            </Pressable>
+            {cameraBlock?.block === 'embedded' ? (
+              <Pressable
+                testID="camera-open-tab"
+                onPress={() => {
+                  const g = globalThis as { open?: (url?: string, target?: string) => void; location?: { href: string } };
+                  g.open?.(g.location?.href, '_blank');
+                }}
+                style={styles.blockedBtn}
+              >
+                <Txt variant="micro" color={colors.black}>
+                  Open in a tab
+                </Txt>
+              </Pressable>
+            ) : null}
+          </View>
         </View>
       )}
 
@@ -737,6 +778,14 @@ export function CameraScreen() {
           <Pill
             label={isDemo ? 'Use camera' : 'Demo scene'}
             onPress={() => {
+              if (isDemo) {
+                // flipping the flag alone could never recover: the permission state
+                // was latched from the first attempt. Re-ask the platform.
+                setCameraBlock(null);
+                setIsDemo(false);
+                void stageRef.current?.retry();
+                return;
+              }
               setIsDemo((d) => !d);
               setTarget(null);
               setTracked(null);
@@ -966,6 +1015,21 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(0,0,0,0.45)',
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  blockedBanner: {
+    position: 'absolute',
+    left: space.l,
+    right: space.l,
+    backgroundColor: 'rgba(245,228,0,0.94)',
+    borderRadius: radii.m,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  blockedBtn: {
+    backgroundColor: 'rgba(0,0,0,0.08)',
+    borderRadius: 999,
+    paddingHorizontal: 12,
+    paddingVertical: 5,
   },
   demoChip: {
     position: 'absolute',

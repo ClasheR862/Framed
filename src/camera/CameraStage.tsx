@@ -1,11 +1,12 @@
 import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
-import { Image, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import { ActivityIndicator, Image, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import { Camera, CameraView, type CameraType, type FlashMode } from 'expo-camera';
 import { manipulateAsync, SaveFormat } from 'expo-image-manipulator';
 import { decodeJpeg, base64ToBytes, encodeJpeg } from '../develop/io';
 import { fitWithin } from '../develop/engine';
 import type { ImagePixels } from '../develop/types';
 import { cropDemo, loadDemoPixels, type DemoView } from './demoScene';
+import { classifyCamera, readCameraEnv, type CameraEnv, type CameraVerdict } from './permissions';
 
 export type CapturedBytes = { bytes: Uint8Array; width: number; height: number };
 
@@ -15,6 +16,8 @@ export type CameraStageHandle = {
   /** full-size photo bytes, ready to store */
   capture: () => Promise<CapturedBytes | null>;
   isDemo: () => boolean;
+  /** ask the platform for the camera again, without reloading the app */
+  retry: () => Promise<void>;
 };
 
 type Props = {
@@ -28,17 +31,23 @@ type Props = {
   viewportAspect: number;
   style?: StyleProp<ViewStyle>;
   onDemoFallback?: (reason: string) => void;
+  /** the classified reason the camera is unavailable, for the banner */
+  onCameraBlocked?: (verdict: CameraVerdict) => void;
   onReady?: () => void;
 };
 
 export const CameraStage = forwardRef<CameraStageHandle, Props>(function CameraStage(
-  { facing, flash, torch, zoom, demo, demoView, viewportAspect, style, onDemoFallback, onReady },
+  { facing, flash, torch, zoom, demo, demoView, viewportAspect, style, onDemoFallback, onCameraBlocked, onReady },
   ref,
 ) {
   const camRef = useRef<CameraView | null>(null);
-  const [permission, setPermission] = useState<{ granted: boolean; canAsk: boolean } | null>(null);
+  const [verdict, setVerdict] = useState<CameraVerdict>(
+    classifyCamera({ ...readCameraEnv(), granted: null }),
+  );
   const [demoImageUri, setDemoImageUri] = useState<string | null>(null);
   const [useDemo, setUseDemo] = useState(demo);
+  /** the real camera has actually produced a preview */
+  const [live, setLive] = useState(false);
   const demoPixelsRef = useRef<ImagePixels | null>(null);
 
   useEffect(() => setUseDemo(demo), [demo]);
@@ -49,11 +58,16 @@ export const CameraStage = forwardRef<CameraStageHandle, Props>(function CameraS
    * coming back from the library leaves a shutter that silently does nothing
    * while the demo image is showing.
    */
-  const demoMode = useDemo || !permission?.granted;
+  // Demo only once we know the camera is genuinely unavailable. While the permission
+  // prompt is open we show a neutral "starting" state: a stock photo appearing under a
+  // live-camera UI is exactly what makes people think the app is broken.
+  const demoMode = useDemo || (verdict.block !== 'ok' && verdict.block !== 'pending');
 
-  // keep the latest callback without making the permission effect re-run
+  // keep the latest callbacks without making the permission effect re-run
   const fallbackRef = useRef(onDemoFallback);
   fallbackRef.current = onDemoFallback;
+  const blockedRef = useRef(onCameraBlocked);
+  blockedRef.current = onCameraBlocked;
   const toldRef = useRef(false);
   const reportDemo = useCallback((reason: string) => {
     if (toldRef.current) return;
@@ -61,42 +75,86 @@ export const CameraStage = forwardRef<CameraStageHandle, Props>(function CameraS
     fallbackRef.current?.(reason);
   }, []);
 
-  // explicit permission state machine: no unhandled rejections if the platform can't answer
-  useEffect(() => {
-    let alive = true;
-    void (async () => {
-      try {
-        const current = await Camera.getCameraPermissionsAsync();
-        if (!alive) return;
-        if (current?.granted) {
-          setPermission({ granted: true, canAsk: false });
-          return;
-        }
-        const asked = await Camera.requestCameraPermissionsAsync();
-        if (!alive) return;
-        setPermission({ granted: !!asked?.granted, canAsk: !!asked?.canAskAgain });
-        if (!asked?.granted) reportDemo('No camera here — using the demo scene');
-      } catch {
-        if (alive) {
-          setPermission({ granted: false, canAsk: false });
-          reportDemo('Camera unavailable — using the demo scene');
-        }
-      }
-    })();
-    return () => {
-      alive = false;
-    };
-  }, [reportDemo]);
+  /**
+   * Ask for the camera and classify what came back.
+   *
+   * This runs on mount and again whenever the user taps "Try camera": the old
+   * one-shot effect meant a dismissed prompt could never be undone without
+   * reloading the app, which read as "the camera is broken".
+   */
+  const envRef = useRef<CameraEnv>(readCameraEnv());
+  const aliveRef = useRef(true);
+  const checkCamera = useCallback(async () => {
+    const env = envRef.current;
+    setVerdict(classifyCamera({ ...env, granted: null }));
 
-  // if the camera never comes up (browser iframe, emulator with no camera), fall back
-  useEffect(() => {
-    if (useDemo) return;
-    const t = setTimeout(() => {
-      onDemoFallback?.('Camera did not start — using the demo scene');
+    const settle = (next: CameraVerdict) => {
+      if (!aliveRef.current) return;
+      setVerdict(next);
+      if (next.block === 'ok') {
+        setUseDemo(false);
+        return;
+      }
+      if (next.block === 'pending') return;
+      // the demo stands in, but the reason goes up to the banner so the user can act
       setUseDemo(true);
-    }, 5000);
+      fallbackRef.current?.(`${next.headline} — using the demo scene`);
+      blockedRef.current?.(next);
+    };
+
+    try {
+      const current = await Camera.getCameraPermissionsAsync().catch(() => null);
+      if (!aliveRef.current) return;
+      if (current?.granted) {
+        settle(classifyCamera({ ...env, granted: true }));
+        return;
+      }
+      const asked = await Camera.requestCameraPermissionsAsync();
+      if (!aliveRef.current) return;
+      settle(classifyCamera({ ...env, granted: !!asked?.granted, canAskAgain: !!asked?.canAskAgain }));
+    } catch {
+      if (aliveRef.current) settle(classifyCamera({ ...env, threw: true }));
+    }
+  }, []);
+
+  useEffect(() => {
+    aliveRef.current = true;
+    envRef.current = readCameraEnv();
+    void checkCamera();
+    return () => {
+      aliveRef.current = false;
+    };
+  }, [checkCamera]);
+
+  /** re-ask without a reload: the user may have just allowed the camera */
+  const retry = useCallback(async () => {
+    setUseDemo(false);
+    await checkCamera();
+  }, [checkCamera]);
+
+  /**
+   * Permission granted is not the same as pixels on screen: another app can hold the
+   * camera, the stream can stall, or a browser can hand over a track that never
+   * starts. If nothing has painted after a generous wait, say so instead of leaving
+   * a black rectangle under a live-camera UI.
+   */
+  useEffect(() => {
+    if (useDemo || live) return;
+    const t = setTimeout(() => {
+      if (!aliveRef.current || live) return;
+      const verdictNow: CameraVerdict = {
+        block: 'error',
+        headline: 'The camera did not start',
+        detail: 'The camera was allowed but never produced a picture — another app may be using it. Try again, or keep shooting the demo scene.',
+        retryable: true,
+      };
+      setVerdict(verdictNow);
+      setUseDemo(true);
+      fallbackRef.current?.(`${verdictNow.headline} — using the demo scene`);
+      blockedRef.current?.(verdictNow);
+    }, 12000);
     return () => clearTimeout(t);
-  }, [useDemo, onDemoFallback]);
+  }, [useDemo, live]);
 
   useEffect(() => {
     if (!demoMode || demoImageUri) return;
@@ -160,7 +218,18 @@ export const CameraStage = forwardRef<CameraStageHandle, Props>(function CameraS
     }
   }, [demoMode, demoView, viewportAspect]);
 
-  useImperativeHandle(ref, () => ({ snapshot, capture, isDemo: () => demoMode }), [snapshot, capture, demoMode]);
+  useImperativeHandle(ref, () => ({ snapshot, capture, isDemo: () => demoMode, retry }), [snapshot, capture, demoMode, retry]);
+
+  if (!demoMode && verdict.block === 'pending') {
+    // Do not mount the camera view before we are allowed to: on the web the view
+    // itself calls getUserMedia, so mounting it early fires a second prompt on top
+    // of the one we are already waiting on.
+    return (
+      <View style={[styles.fill, style, styles.starting]}>
+        <ActivityIndicator color="#F5E400" />
+      </View>
+    );
+  }
 
   if (demoMode) {
     const zoomK = Math.max(1, Math.min(4, demoView.zoom));
@@ -197,7 +266,10 @@ export const CameraStage = forwardRef<CameraStageHandle, Props>(function CameraS
         flash={flash}
         enableTorch={torch}
         zoom={zoom}
-        onCameraReady={onReady}
+        onCameraReady={() => {
+          setLive(true);
+          onReady?.();
+        }}
         animateShutter={false}
       />
     </View>
@@ -205,5 +277,6 @@ export const CameraStage = forwardRef<CameraStageHandle, Props>(function CameraS
 });
 
 const styles = StyleSheet.create({
+  starting: { alignItems: 'center', justifyContent: 'center', backgroundColor: '#0A0A0A' },
   fill: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 },
 });

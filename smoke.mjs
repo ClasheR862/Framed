@@ -86,6 +86,23 @@ await step('tap → camera', () => click('onboarding-start'));
 await sleep(6500); // demo-scene fallback fires after 5s
 await step('camera chrome rendered', () => body().includes('Move your phone') || body().includes('Demo scene') || body().includes('Tap ✦'));
 await step('demo fallback active', () => body().toLowerCase().includes('demo scene'));
+
+await step('the viewfinder explains why there is no camera', async () => {
+  // jsdom has no navigator.mediaDevices, so the honest answer is "no camera here"
+  const banner = q('camera-blocked-banner');
+  if (!banner) return false;
+  const text = banner.textContent ?? '';
+  return /camera/i.test(text) && text.length > 30 && !!q('camera-retry');
+});
+
+await step('trying the camera again does not break the app', async () => {
+  await click('camera-retry');
+  await sleep(1200);
+  // still no camera in this environment, so we must still be running and still honest
+  const alive = !!q('shutter') && !!q('scan-button');
+  const stillExplained = !!q('camera-blocked-banner');
+  return alive && stillExplained;
+});
 await step('scan produces a frame', async () => {
   const ok = await click('scan-button');
   await sleep(1200);
